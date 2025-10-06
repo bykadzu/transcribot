@@ -1,0 +1,23 @@
+[
+  {
+    "id": "ba17e3ae-6c78-438b-9075-92ce376d761e",
+    "text": "you",
+    "timestamp": "2025-10-06 20:53:07",
+    "duration": "7s",
+    "language": "English"
+  },
+  {
+    "id": "33bd2b64-8c20-4b8f-b3cc-250da3bdfb17",
+    "text": "The app works like the functionality is now given in the history. The clicking on each transcription is not very nice and it just puts you back to the record tab and I would like to have something like a note there so that would be great to add.",
+    "timestamp": "2025-10-06 20:40:29",
+    "duration": "30s",
+    "language": "English"
+  },
+  {
+    "id": "06e18851-b5d2-4392-9f3e-c95bb820cdc8",
+    "text": "Hello hello does this work now? This is a test",
+    "timestamp": "2025-10-06 20:38:59",
+    "duration": "10s",
+    "language": "English"
+  }
+]

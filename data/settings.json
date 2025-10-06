@@ -1,0 +1,9 @@
+{
+  "language": "English",
+  "model": "small",
+  "autosave": true,
+  "audio_device": "Microphone (5- Logitech PRO X W",
+  "sample_rate": 16000,
+  "export_format": "Markdown (.md)",
+  "include_timestamps": true
+}

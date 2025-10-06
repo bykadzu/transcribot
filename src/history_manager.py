@@ -1,0 +1,99 @@
+"""
+History Manager Module
+Handles storage and retrieval of transcription history
+"""
+
+import json
+import os
+from datetime import datetime
+import uuid
+
+
+class HistoryManager:
+    def __init__(self):
+        self.data_dir = os.path.join(os.path.dirname(__file__), "..", "data")
+        os.makedirs(self.data_dir, exist_ok=True)
+        
+        self.history_file = os.path.join(self.data_dir, "history.json")
+        self.history = self.load_history()
+    
+    def load_history(self):
+        """Load history from JSON file"""
+        try:
+            if os.path.exists(self.history_file):
+                with open(self.history_file, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            else:
+                return []
+        except Exception as e:
+            print(f"Error loading history: {e}")
+            return []
+    
+    def save_history(self):
+        """Save history to JSON file"""
+        try:
+            with open(self.history_file, 'w', encoding='utf-8') as f:
+                json.dump(self.history, f, indent=2, ensure_ascii=False)
+            return True
+        except Exception as e:
+            print(f"Error saving history: {e}")
+            return False
+    
+    def add_entry(self, text, duration, language="English"):
+        """Add a new transcription entry"""
+        try:
+            entry = {
+                "id": str(uuid.uuid4()),
+                "text": text,
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "duration": self.format_duration(duration),
+                "language": language
+            }
+            
+            self.history.insert(0, entry)  # Add to beginning
+            self.save_history()
+            
+            return entry
+            
+        except Exception as e:
+            print(f"Error adding history entry: {e}")
+            return None
+    
+    def get_entries(self, limit=None):
+        """Get history entries"""
+        if limit:
+            return self.history[:limit]
+        return self.history
+    
+    def delete_entry(self, entry_id):
+        """Delete a history entry"""
+        try:
+            self.history = [e for e in self.history if e['id'] != entry_id]
+            self.save_history()
+            return True
+        except Exception as e:
+            print(f"Error deleting history entry: {e}")
+            return False
+    
+    def clear_history(self):
+        """Clear all history"""
+        try:
+            self.history = []
+            self.save_history()
+            return True
+        except Exception as e:
+            print(f"Error clearing history: {e}")
+            return False
+    
+    def format_duration(self, seconds):
+        """Format duration in seconds to readable string"""
+        if seconds < 60:
+            return f"{int(seconds)}s"
+        elif seconds < 3600:
+            minutes = int(seconds // 60)
+            secs = int(seconds % 60)
+            return f"{minutes}m {secs}s"
+        else:
+            hours = int(seconds // 3600)
+            minutes = int((seconds % 3600) // 60)
+            return f"{hours}h {minutes}m"
