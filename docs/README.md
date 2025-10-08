@@ -1,4 +1,4 @@
-# 🎙️ WisperFlow Local
+# 🎙️ Whisper app Local
 
 A privacy-focused desktop transcription application for Windows that uses OpenAI's Whisper model for **local**, **offline** audio transcription. No data is sent to external servers - everything runs on your computer.
 
