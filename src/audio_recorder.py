@@ -130,6 +130,23 @@ class AudioRecorder:
             print(f"Error stopping recording: {e}")
             return None
     
+    def get_audio_buffer(self):
+        """
+        Get the current audio buffer for streaming transcription
+        Returns concatenated audio data as numpy array
+        """
+        try:
+            if not self.audio_data:
+                return None
+            
+            # Concatenate all audio chunks
+            audio_array = np.concatenate(self.audio_data, axis=0)
+            return audio_array.flatten()
+            
+        except Exception as e:
+            print(f"Error getting audio buffer: {e}")
+            return None
+    
     def cleanup(self):
         """Cleanup resources"""
         if self.stream:

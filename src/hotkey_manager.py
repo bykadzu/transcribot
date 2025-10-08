@@ -1,0 +1,308 @@
+"""
+HotkeyManager - Global Hotkey Support for WisperFlow Local
+
+Manages global keyboard shortcuts that work across all applications.
+"""
+
+import keyboard
+import threading
+from typing import Callable, Optional, Dict
+
+
+class HotkeyManager:
+    """
+    Manages global keyboard hotkeys for WisperFlow Local.
+
+    Provides functionality to:
+    - Register global hotkeys that work system-wide
+    - Listen for hotkey presses across all applications
+    - Trigger recording and window actions from anywhere
+    - Handle permission and conflict issues
+    """
+
+    def __init__(self, app_instance, settings_manager, logger=None):
+        """
+        Initialize the HotkeyManager.
+
+        Args:
+            app_instance: Reference to main WisperFlowApp instance
+            settings_manager: Reference to SettingsManager for preferences
+            logger: Optional logger instance for debugging
+        """
+        self.app = app_instance
+        self.settings_manager = settings_manager
+        self.logger = logger
+
+        # State
+        self.is_listening = False
+        self.registered_hotkeys = {}
+        self.hotkey_enabled = True
+
+        # Default hotkeys
+        self.default_record_hotkey = "ctrl+shift+r"
+        self.default_window_hotkey = "ctrl+shift+w"
+
+        if self.logger:
+            self.logger.info("HotkeyManager initialized")
+
+    def start_listening(self):
+        """
+        Start listening for global hotkeys.
+        Must be called to enable hotkey functionality.
+        """
+        if self.is_listening:
+            if self.logger:
+                self.logger.warning("Hotkey listener already running")
+            return
+
+        # Check if hotkeys are enabled in settings
+        self.hotkey_enabled = self.settings_manager.get_setting('enable_global_hotkey', True)
+
+        if not self.hotkey_enabled:
+            if self.logger:
+                self.logger.info("Global hotkeys are disabled in settings")
+            return
+
+        try:
+            # Get configured hotkeys from settings
+            record_hotkey = self.settings_manager.get_setting('global_hotkey', self.default_record_hotkey)
+
+            # Register the recording toggle hotkey
+            self.register_hotkey(record_hotkey, self._on_record_toggle, "Record Toggle")
+
+            # Register window toggle hotkey (optional)
+            # self.register_hotkey(self.default_window_hotkey, self._on_window_toggle, "Window Toggle")
+
+            self.is_listening = True
+
+            if self.logger:
+                self.logger.info(f"Global hotkeys started - Record: {record_hotkey}")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Failed to start hotkey listener: {e}")
+                self.logger.info("This may require administrator privileges on Windows")
+
+            # Disable hotkeys if setup fails
+            self.hotkey_enabled = False
+            self.is_listening = False
+
+    def stop_listening(self):
+        """
+        Stop listening for global hotkeys and unregister all.
+        """
+        if not self.is_listening:
+            return
+
+        try:
+            # Unregister all hotkeys
+            for hotkey_str in list(self.registered_hotkeys.keys()):
+                self.unregister_hotkey(hotkey_str)
+
+            self.is_listening = False
+
+            if self.logger:
+                self.logger.info("Global hotkeys stopped")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error stopping hotkey listener: {e}")
+
+    def register_hotkey(self, hotkey_string: str, callback: Callable, name: str = ""):
+        """
+        Register a global hotkey.
+
+        Args:
+            hotkey_string: Hotkey combination (e.g., "ctrl+shift+r")
+            callback: Function to call when hotkey is pressed
+            name: Optional name for logging
+        """
+        if not self.hotkey_enabled:
+            return
+
+        try:
+            # Validate hotkey format
+            if not self._validate_hotkey(hotkey_string):
+                if self.logger:
+                    self.logger.error(f"Invalid hotkey format: {hotkey_string}")
+                return
+
+            # Register with keyboard library
+            keyboard.add_hotkey(hotkey_string, callback, suppress=False)
+
+            # Store in registry
+            self.registered_hotkeys[hotkey_string] = {
+                'callback': callback,
+                'name': name
+            }
+
+            if self.logger:
+                log_msg = f"Registered hotkey: {hotkey_string}"
+                if name:
+                    log_msg += f" ({name})"
+                self.logger.info(log_msg)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Failed to register hotkey {hotkey_string}: {e}")
+
+    def unregister_hotkey(self, hotkey_string: str):
+        """
+        Unregister a global hotkey.
+
+        Args:
+            hotkey_string: Hotkey combination to unregister
+        """
+        try:
+            if hotkey_string in self.registered_hotkeys:
+                keyboard.remove_hotkey(hotkey_string)
+                del self.registered_hotkeys[hotkey_string]
+
+                if self.logger:
+                    self.logger.info(f"Unregistered hotkey: {hotkey_string}")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Failed to unregister hotkey {hotkey_string}: {e}")
+
+    def update_hotkey(self, old_hotkey: str, new_hotkey: str, callback: Callable, name: str = ""):
+        """
+        Update an existing hotkey to a new combination.
+
+        Args:
+            old_hotkey: Current hotkey to replace
+            new_hotkey: New hotkey combination
+            callback: Callback function
+            name: Optional name for logging
+        """
+        # Unregister old
+        self.unregister_hotkey(old_hotkey)
+
+        # Register new
+        self.register_hotkey(new_hotkey, callback, name)
+
+    def _validate_hotkey(self, hotkey_string: str) -> bool:
+        """
+        Validate hotkey format.
+
+        Args:
+            hotkey_string: Hotkey to validate
+
+        Returns:
+            True if valid, False otherwise
+        """
+        if not hotkey_string or not isinstance(hotkey_string, str):
+            return False
+
+        # Must contain at least one modifier and one key
+        parts = hotkey_string.lower().split('+')
+        if len(parts) < 2:
+            return False
+
+        valid_modifiers = {'ctrl', 'alt', 'shift', 'win', 'cmd'}
+        modifiers = [p for p in parts[:-1] if p in valid_modifiers]
+
+        # At least one modifier required
+        if not modifiers:
+            return False
+
+        return True
+
+    # Hotkey callback handlers
+
+    def _on_record_toggle(self):
+        """
+        Handle global hotkey for recording toggle.
+        This is called from the keyboard library thread.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey pressed: Record Toggle")
+
+            # Schedule the action on the main UI thread
+            # This is crucial because we can't modify UI from background thread
+            self.app.after(0, self._handle_record_toggle)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in record toggle hotkey: {e}")
+
+    def _handle_record_toggle(self):
+        """
+        Handle recording toggle on the main UI thread.
+        """
+        try:
+            # Toggle recording
+            self.app.toggle_recording()
+
+            # Show notification
+            if self.app.is_recording:
+                self.app.tray_manager.show_recording_notification()
+            else:
+                self.app.tray_manager.show_notification(
+                    "Recording Stopped",
+                    "Processing transcription..."
+                )
+
+            if self.logger:
+                action = "started" if self.app.is_recording else "stopped"
+                self.logger.info(f"Recording {action} via global hotkey")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error handling record toggle: {e}")
+
+    def _on_window_toggle(self):
+        """
+        Handle global hotkey for window show/hide toggle.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey pressed: Window Toggle")
+
+            # Schedule on main thread
+            self.app.after(0, self.app.tray_manager.toggle_window)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in window toggle hotkey: {e}")
+
+    def is_enabled(self) -> bool:
+        """
+        Check if global hotkeys are currently enabled.
+
+        Returns:
+            True if enabled and listening, False otherwise
+        """
+        return self.hotkey_enabled and self.is_listening
+
+    def get_registered_hotkeys(self) -> Dict:
+        """
+        Get all currently registered hotkeys.
+
+        Returns:
+            Dictionary of hotkey strings and their info
+        """
+        return self.registered_hotkeys.copy()
+
+    def reload_hotkeys(self):
+        """
+        Reload hotkeys from settings.
+        Useful when user changes hotkey configuration.
+        """
+        if not self.is_listening:
+            return
+
+        try:
+            # Stop current hotkeys
+            self.stop_listening()
+
+            # Restart with new settings
+            self.start_listening()
+
+            if self.logger:
+                self.logger.info("Hotkeys reloaded from settings")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error reloading hotkeys: {e}")

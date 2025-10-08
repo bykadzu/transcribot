@@ -9,14 +9,19 @@ A privacy-focused desktop transcription application for Windows that uses OpenAI
 ## ✨ Features
 
 - **🎤 Local Recording**: Record audio directly from your microphone
+- **📁 Drag & Drop Import**: Import audio files by dragging them onto the window (WAV, MP3, M4A, FLAC, OGG, WMA, AAC)
 - **🔒 Privacy-First**: All processing happens locally on your computer
 - **🤖 AI-Powered**: Uses OpenAI's Whisper for accurate transcription
+- **⚡ Real-Time Transcription**: See text appear as you speak (streaming mode)
+- **🎯 Voice Activity Detection**: Automatically detects speech and segments by pauses
+- **📖 Custom Dictionary**: Add technical terms and specialized vocabulary for improved accuracy
 - **📜 History Management**: View and manage past transcriptions
 - **📋 Quick Actions**: Copy to clipboard or export to files (.txt, .md, .json)
-- **⚙️ Customizable Settings**: 
+- **⚙️ Customizable Settings**:
   - Multiple language support
   - Audio device selection
   - Model quality selection (base, small, medium, large)
+  - VAD sensitivity adjustment
   - Auto-save functionality
 - **🎨 Modern UI**: Clean, intuitive interface built with CustomTkinter
 
@@ -122,6 +127,19 @@ python main.py
 2. View all past transcriptions with timestamps
 3. Click "View" to see full text
 4. Click "🗑️" to delete an entry
+
+### Using Custom Dictionary
+
+1. Click **📖 Dictionary** in the sidebar
+2. Add custom words:
+   - Enter the word (e.g., "API")
+   - Optionally add replacement text and phonetic hints
+   - Check "Case sensitive" if needed
+3. Click "➕ Add Entry"
+4. Search, edit, or delete entries as needed
+5. Export/import dictionaries for backup or sharing
+
+**See [DICTIONARY_QUICKSTART.md](DICTIONARY_QUICKSTART.md) for detailed guide**
 
 ### Configuring Settings
 
@@ -288,6 +306,19 @@ A: In `data/history.json` and exported files in `exports/` folder.
 4. **Use proper model**: Start with base, upgrade to medium/large for better accuracy
 5. **Check your recordings**: Listen to ensure good audio quality before transcribing
 6. **Keep audio segments reasonable**: 1-30 minutes per recording for best performance
+7. **Add custom vocabulary**: Use the Dictionary feature for technical terms and specialized vocabulary
+
+## 📚 Additional Documentation
+
+- **[QUICKSTART.md](QUICKSTART.md)** - Quick start guide for new users
+- **[USAGE_GUIDE.md](USAGE_GUIDE.md)** - Comprehensive usage instructions
+- **[INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md)** - Detailed installation steps
+- **[DICTIONARY_QUICKSTART.md](DICTIONARY_QUICKSTART.md)** - Custom dictionary quick start
+- **[DICTIONARY_FEATURE_GUIDE.md](DICTIONARY_FEATURE_GUIDE.md)** - Complete dictionary documentation
+- **[STREAMING_FEATURE_GUIDE.md](STREAMING_FEATURE_GUIDE.md)** - Real-time transcription guide
+- **[VAD_FEATURE_GUIDE.md](VAD_FEATURE_GUIDE.md)** - Voice activity detection guide
+- **[FILE_IMPORT_GUIDE.md](FILE_IMPORT_GUIDE.md)** - Audio file import documentation
+- **[BATCH_PROCESSING_GUIDE.md](BATCH_PROCESSING_GUIDE.md)** - Batch processing guide
 
 ## 📝 License
 

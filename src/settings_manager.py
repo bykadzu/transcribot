@@ -37,7 +37,17 @@ class SettingsManager:
             "audio_device": "Default",
             "sample_rate": 16000,
             "export_format": "Text (.txt)",
-            "include_timestamps": True
+            "include_timestamps": True,
+            "enable_diarization": False,
+            "num_speakers": None,  # None for auto-detect
+            "appearance_mode": "dark",  # Theme: dark, light, or system
+            "color_scheme": "purple",  # Color scheme: purple, blue, green, dark-blue
+            # Background mode settings
+            "enable_global_hotkey": True,  # Enable global hotkeys
+            "global_hotkey": "ctrl+shift+r",  # Global recording hotkey
+            "start_minimized": False,  # Start minimized to tray
+            "minimize_to_tray": True,  # Minimize to tray instead of taskbar
+            "show_notifications": True  # Show system notifications
         }
     
     def save_settings(self):

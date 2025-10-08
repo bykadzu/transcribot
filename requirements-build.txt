@@ -1,0 +1,8 @@
+# Build Dependencies for WisperFlow Local
+# Install these in addition to requirements.txt for building executables
+
+# PyInstaller for creating standalone executables
+pyinstaller>=6.0.0
+
+# Optional: UPX for better compression (download separately)
+# https://upx.github.io/

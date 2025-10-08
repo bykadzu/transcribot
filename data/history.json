@@ -1,23 +1,65 @@
 [
   {
-    "id": "ba17e3ae-6c78-438b-9075-92ce376d761e",
-    "text": "you",
-    "timestamp": "2025-10-06 20:53:07",
-    "duration": "7s",
+    "id": "1a13f91f-cd90-4023-b0f7-5d9aa203f0e4",
+    "text": "Hi there! How are you doing today? Doing good.",
+    "timestamp": "2025-10-07 17:14:06",
+    "duration": "12s",
     "language": "English"
   },
   {
-    "id": "33bd2b64-8c20-4b8f-b3cc-250da3bdfb17",
-    "text": "The app works like the functionality is now given in the history. The clicking on each transcription is not very nice and it just puts you back to the record tab and I would like to have something like a note there so that would be great to add.",
-    "timestamp": "2025-10-06 20:40:29",
-    "duration": "30s",
+    "id": "50623471-450e-4dd3-8b7c-5e8bf09107bc",
+    "text": "Thank you. Hello, hello Wow, it works Thank you.",
+    "timestamp": "2025-10-07 17:13:32",
+    "duration": "12s",
     "language": "English"
   },
   {
-    "id": "06e18851-b5d2-4392-9f3e-c95bb820cdc8",
-    "text": "Hello hello does this work now? This is a test",
-    "timestamp": "2025-10-06 20:38:59",
-    "duration": "10s",
+    "id": "6dc3659d-4967-43dd-9d7e-ea00ff0a0e4a",
+    "text": "Thank you. Hello, hello Wow, it works Thank you.",
+    "timestamp": "2025-10-07 17:13:32",
+    "duration": "12s",
+    "language": "English"
+  },
+  {
+    "id": "a5d02835-0189-4c84-a250-3019c7ef2364",
+    "text": "So I assume this is working now since the microphone is the correct one.",
+    "timestamp": "2025-10-07 16:29:13",
+    "duration": "12s",
+    "language": "English"
+  },
+  {
+    "id": "33fdf97f-f449-4a9b-97ba-737fa8a610b0",
+    "text": "Quick German recording",
+    "timestamp": "2025-10-07 03:27:00",
+    "duration": "20s",
+    "language": "German"
+  },
+  {
+    "id": "5f4d83d3-ba07-4b45-abb0-81fb06924854",
+    "text": "Very long French recording",
+    "timestamp": "2025-10-07 03:27:00",
+    "duration": "10m 0s",
+    "language": "French"
+  },
+  {
+    "id": "6531302a-00b7-417f-a746-c44be592c50f",
+    "text": "Long English recording",
+    "timestamp": "2025-10-07 03:27:00",
+    "duration": "5m 0s",
+    "language": "English"
+  },
+  {
+    "id": "93a70881-18a3-4d8a-8378-1c15217db82a",
+    "text": "Medium Spanish recording",
+    "timestamp": "2025-10-07 03:27:00",
+    "duration": "1m 30s",
+    "language": "Spanish"
+  },
+  {
+    "id": "0c505279-7e79-4184-96a2-321fda98d9d2",
+    "text": "Short English recording",
+    "timestamp": "2025-10-07 03:27:00",
+    "duration": "15s",
     "language": "English"
   }
 ]

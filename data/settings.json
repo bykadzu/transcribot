@@ -1,9 +1,14 @@
 {
   "language": "English",
-  "model": "small",
+  "model": "base",
   "autosave": true,
-  "audio_device": "Microphone (5- Logitech PRO X W",
+  "audio_device": "Microphone (5- Logitech PRO X Wireless Gaming Headset)",
   "sample_rate": 16000,
   "export_format": "Markdown (.md)",
-  "include_timestamps": true
+  "include_timestamps": false,
+  "enable_diarization": true,
+  "num_speakers": null,
+  "color_coded_speakers": true,
+  "appearance_mode": "dark",
+  "color_scheme": "purple"
 }

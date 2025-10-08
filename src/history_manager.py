@@ -65,6 +65,68 @@ class HistoryManager:
             return self.history[:limit]
         return self.history
     
+    def search_entries(self, query="", language=None, date_from=None, date_to=None):
+        """
+        Search history entries with filters
+        
+        Args:
+            query: Text to search for in transcription content
+            language: Filter by language (e.g., "English", "Spanish")
+            date_from: Filter entries from this date (datetime object or string)
+            date_to: Filter entries up to this date (datetime object or string)
+        
+        Returns:
+            List of matching history entries
+        """
+        results = self.history.copy()
+        
+        # Filter by text content
+        if query:
+            query_lower = query.lower()
+            results = [
+                entry for entry in results
+                if query_lower in entry['text'].lower()
+            ]
+        
+        # Filter by language
+        if language and language != "All Languages":
+            results = [
+                entry for entry in results
+                if entry.get('language', '').lower() == language.lower()
+            ]
+        
+        # Filter by date range
+        if date_from or date_to:
+            filtered = []
+            for entry in results:
+                try:
+                    entry_date = datetime.strptime(entry['timestamp'], "%Y-%m-%d %H:%M:%S")
+                    
+                    # Convert string dates to datetime if needed
+                    if isinstance(date_from, str):
+                        date_from = datetime.strptime(date_from, "%Y-%m-%d")
+                    if isinstance(date_to, str):
+                        date_to = datetime.strptime(date_to, "%Y-%m-%d")
+                    
+                    # Check date range
+                    if date_from and entry_date < date_from:
+                        continue
+                    if date_to:
+                        # Add one day to include the entire end date
+                        date_to_end = date_to.replace(hour=23, minute=59, second=59)
+                        if entry_date > date_to_end:
+                            continue
+                    
+                    filtered.append(entry)
+                except Exception as e:
+                    print(f"Error parsing date for entry: {e}")
+                    # Include entry if date parsing fails
+                    filtered.append(entry)
+            
+            results = filtered
+        
+        return results
+    
     def delete_entry(self, entry_id):
         """Delete a history entry"""
         try:

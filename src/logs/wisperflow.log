@@ -1,0 +1,123 @@
+2025-10-07 16:20:30 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 16:20:30 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 16:20:30 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 16:20:30 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 16:20:30 - WisperFlow.Main - INFO - main.py:50 - Initializing WisperFlow Local application
+2025-10-07 16:20:32 - WisperFlow.Main - INFO - main.py:62 - All managers initialized successfully
+2025-10-07 16:21:22 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 16:21:22 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 16:21:22 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 16:21:22 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 16:21:22 - WisperFlow.Main - INFO - main.py:50 - Initializing WisperFlow Local application
+2025-10-07 16:21:23 - WisperFlow.Main - INFO - main.py:62 - All managers initialized successfully
+2025-10-07 16:21:23 - WisperFlow.Main - WARNING - main.py:381 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 16:21:23 - WisperFlow.Main - INFO - main.py:382 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 16:24:39 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 16:24:39 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 16:24:39 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 16:24:39 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 16:24:39 - WisperFlow.Main - INFO - main.py:50 - Initializing WisperFlow Local application
+2025-10-07 16:24:41 - WisperFlow.Main - INFO - main.py:62 - All managers initialized successfully
+2025-10-07 16:24:41 - WisperFlow.Main - WARNING - main.py:381 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 16:24:41 - WisperFlow.Main - INFO - main.py:382 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 16:25:49 - WisperFlow.Main - INFO - main.py:3124 - Starting audio recording
+2025-10-07 16:25:55 - WisperFlow.Main - INFO - main.py:3160 - Stopping audio recording
+2025-10-07 16:25:55 - WisperFlow.Main - ERROR - main.py:3181 - Recording failed - no audio file created
+2025-10-07 16:27:01 - WisperFlow.Main - INFO - main.py:3124 - Starting audio recording
+2025-10-07 16:27:07 - WisperFlow.Main - INFO - main.py:3160 - Stopping audio recording
+2025-10-07 16:27:07 - WisperFlow.Main - ERROR - main.py:3181 - Recording failed - no audio file created
+2025-10-07 16:28:19 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 16:28:19 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 16:28:19 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 16:28:19 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 16:28:19 - WisperFlow.Main - INFO - main.py:50 - Initializing WisperFlow Local application
+2025-10-07 16:28:20 - WisperFlow.Main - INFO - main.py:62 - All managers initialized successfully
+2025-10-07 16:28:21 - WisperFlow.Main - WARNING - main.py:381 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 16:28:21 - WisperFlow.Main - INFO - main.py:382 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 16:29:00 - WisperFlow.Main - INFO - main.py:3124 - Starting audio recording
+2025-10-07 16:29:07 - WisperFlow.Main - INFO - main.py:3160 - Stopping audio recording
+2025-10-07 16:29:09 - WisperFlow.Main - INFO - main.py:3172 - Recording saved to: C:\Users\gentl\AppData\Local\Temp\recording_20251007_162909.wav
+2025-10-07 16:31:09 - WisperFlow.Main - INFO - main.py:3124 - Starting audio recording
+2025-10-07 16:31:10 - WisperFlow.Main - INFO - main.py:3160 - Stopping audio recording
+2025-10-07 16:31:10 - WisperFlow.Main - INFO - main.py:3172 - Recording saved to: C:\Users\gentl\AppData\Local\Temp\recording_20251007_163110.wav
+2025-10-07 16:39:36 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 16:39:36 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 16:39:36 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 16:39:36 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 16:39:36 - WisperFlow.Main - INFO - main.py:50 - Initializing WisperFlow Local application
+2025-10-07 16:39:38 - WisperFlow.Main - INFO - main.py:62 - All managers initialized successfully
+2025-10-07 16:39:38 - WisperFlow.Main - WARNING - main.py:410 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 16:39:38 - WisperFlow.Main - INFO - main.py:411 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 16:39:59 - WisperFlow.Main - INFO - main.py:4710 - Application closing initiated
+2025-10-07 16:39:59 - WisperFlow - INFO - logging_manager.py:182 - ================================================================================
+2025-10-07 16:39:59 - WisperFlow - INFO - logging_manager.py:183 - WisperFlow Local shutting down
+2025-10-07 16:39:59 - WisperFlow - INFO - logging_manager.py:184 - ================================================================================
+2025-10-07 16:42:19 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 16:42:19 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 16:42:19 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 16:42:19 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 16:42:19 - WisperFlow.Main - INFO - main.py:50 - Initializing WisperFlow Local application
+2025-10-07 16:42:20 - WisperFlow.Main - INFO - main.py:62 - All managers initialized successfully
+2025-10-07 16:42:20 - WisperFlow.Main - WARNING - main.py:429 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 16:42:20 - WisperFlow.Main - INFO - main.py:430 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 16:52:06 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 16:52:06 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 16:52:06 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 16:52:06 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 16:52:06 - WisperFlow.Main - INFO - main.py:50 - Initializing WisperFlow Local application
+2025-10-07 16:52:07 - WisperFlow.Main - INFO - main.py:62 - All managers initialized successfully
+2025-10-07 16:52:08 - WisperFlow.Main - WARNING - main.py:453 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 16:52:08 - WisperFlow.Main - INFO - main.py:454 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 16:52:09 - WisperFlow.Main - DEBUG - main.py:167 - Approach 3 failed: 'tuple' object has no attribute 'split'
+2025-10-07 17:11:38 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 17:11:38 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 17:11:38 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 17:11:38 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 17:11:38 - WisperFlow.Main - INFO - main.py:51 - Initializing WisperFlow Local application
+2025-10-07 17:11:39 - WisperFlow.Main - INFO - tray_manager.py:69 - Tray icons created successfully
+2025-10-07 17:11:39 - WisperFlow.Main - INFO - tray_manager.py:53 - TrayManager initialized
+2025-10-07 17:11:39 - WisperFlow.Main - INFO - main.py:64 - All managers initialized successfully
+2025-10-07 17:11:40 - WisperFlow.Main - WARNING - main.py:459 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 17:11:40 - WisperFlow.Main - INFO - main.py:460 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 17:11:41 - WisperFlow.Main - INFO - main.py:98 - System tray initialization scheduled
+2025-10-07 17:11:41 - WisperFlow.Main - DEBUG - main.py:173 - Approach 3 failed: 'tuple' object has no attribute 'split'
+2025-10-07 17:11:41 - WisperFlow.Main - INFO - tray_manager.py:169 - System tray icon started
+2025-10-07 17:12:51 - WisperFlow.Main - INFO - tray_manager.py:233 - Window shown from tray
+2025-10-07 17:13:10 - WisperFlow.Main - INFO - tray_manager.py:282 - Recording started from tray menu
+2025-10-07 17:13:10 - WisperFlow.Main - INFO - main.py:3203 - Starting audio recording
+2025-10-07 17:13:10 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: recording
+2025-10-07 17:13:18 - WisperFlow.Main - INFO - main.py:3242 - Stopping audio recording
+2025-10-07 17:13:20 - WisperFlow.Main - INFO - main.py:3254 - Recording saved to: C:\Users\gentl\AppData\Local\Temp\recording_20251007_171320.wav
+2025-10-07 17:13:20 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: processing
+2025-10-07 17:13:20 - WisperFlow.Main - INFO - main.py:3203 - Starting audio recording
+2025-10-07 17:13:20 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: recording
+2025-10-07 17:13:21 - WisperFlow.Main - INFO - main.py:3242 - Stopping audio recording
+2025-10-07 17:13:22 - WisperFlow.Main - INFO - main.py:3254 - Recording saved to: C:\Users\gentl\AppData\Local\Temp\recording_20251007_171322.wav
+2025-10-07 17:13:22 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: processing
+2025-10-07 17:13:32 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: idle
+2025-10-07 17:13:32 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: idle
+2025-10-07 17:13:50 - WisperFlow.Main - INFO - tray_manager.py:233 - Window shown from tray
+2025-10-07 17:13:53 - WisperFlow.Main - INFO - tray_manager.py:282 - Recording started from tray menu
+2025-10-07 17:13:53 - WisperFlow.Main - INFO - main.py:3203 - Starting audio recording
+2025-10-07 17:13:53 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: recording
+2025-10-07 17:13:59 - WisperFlow.Main - INFO - main.py:3242 - Stopping audio recording
+2025-10-07 17:14:01 - WisperFlow.Main - INFO - main.py:3254 - Recording saved to: C:\Users\gentl\AppData\Local\Temp\recording_20251007_171401.wav
+2025-10-07 17:14:01 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: processing
+2025-10-07 17:14:06 - WisperFlow.Main - DEBUG - tray_manager.py:221 - Tray icon state updated to: idle
+2025-10-07 17:18:44 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 17:18:44 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 17:18:44 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\src\logs
+2025-10-07 17:18:44 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 17:18:44 - WisperFlow.Main - INFO - main.py:52 - Initializing WisperFlow Local application
+2025-10-07 17:18:46 - WisperFlow.Main - INFO - tray_manager.py:69 - Tray icons created successfully
+2025-10-07 17:18:46 - WisperFlow.Main - INFO - tray_manager.py:53 - TrayManager initialized
+2025-10-07 17:18:46 - WisperFlow.Main - INFO - hotkey_manager.py:46 - HotkeyManager initialized
+2025-10-07 17:18:46 - WisperFlow.Main - INFO - main.py:66 - All managers initialized successfully
+2025-10-07 17:18:46 - WisperFlow.Main - WARNING - main.py:465 - Drag-and-drop initialization failed: invalid command name "tkdnd::drop_target"
+2025-10-07 17:18:46 - WisperFlow.Main - INFO - main.py:466 - App will continue without drag-and-drop support. Use 'Import File' button instead.
+2025-10-07 17:18:47 - WisperFlow.Main - INFO - main.py:100 - System tray initialization scheduled
+2025-10-07 17:18:47 - WisperFlow.Main - INFO - main.py:104 - Global hotkey initialization scheduled
+2025-10-07 17:18:48 - WisperFlow.Main - DEBUG - main.py:179 - Approach 3 failed: 'tuple' object has no attribute 'split'
+2025-10-07 17:18:48 - WisperFlow.Main - INFO - tray_manager.py:169 - System tray icon started
+2025-10-07 17:18:48 - WisperFlow.Main - INFO - hotkey_manager.py:143 - Registered hotkey: ctrl+shift+r (Record Toggle)
+2025-10-07 17:18:48 - WisperFlow.Main - INFO - hotkey_manager.py:79 - Global hotkeys started - Record: ctrl+shift+r

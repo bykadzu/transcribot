@@ -1,0 +1,9 @@
+2025-10-07 11:46:54 - WisperFlow - INFO - logging_manager.py:57 - ================================================================================
+2025-10-07 11:46:54 - WisperFlow - INFO - logging_manager.py:58 - WisperFlow Local started
+2025-10-07 11:46:54 - WisperFlow - INFO - logging_manager.py:59 - Log directory: C:\Users\gentl\OneDrive\Desktop\whispering\logs
+2025-10-07 11:46:54 - WisperFlow - INFO - logging_manager.py:60 - ================================================================================
+2025-10-07 11:46:54 - WisperFlow.TestModule - DEBUG - test_task_24.3.py:40 - This is a DEBUG message
+2025-10-07 11:46:54 - WisperFlow.TestModule - INFO - test_task_24.3.py:43 - This is an INFO message
+2025-10-07 11:46:54 - WisperFlow.TestModule - WARNING - test_task_24.3.py:46 - This is a WARNING message
+2025-10-07 11:46:54 - WisperFlow.TestModule - ERROR - test_task_24.3.py:49 - This is an ERROR message
+2025-10-07 11:46:54 - WisperFlow.TestModule - CRITICAL - test_task_24.3.py:52 - This is a CRITICAL message
