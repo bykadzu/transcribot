@@ -37,6 +37,7 @@ class HotkeyManager:
         self.is_listening = False
         self.registered_hotkeys = {}
         self.hotkey_enabled = True
+        self.is_hotkey_held = False  # Track if hotkey is held down (for hold mode)
 
         # Default hotkeys
         self.default_record_hotkey = "ctrl+shift+r"
@@ -66,9 +67,18 @@ class HotkeyManager:
         try:
             # Get configured hotkeys from settings
             record_hotkey = self.settings_manager.get_setting('global_hotkey', self.default_record_hotkey)
+            recording_mode = self.settings_manager.get_setting('recording_mode', 'toggle')
 
-            # Register the recording toggle hotkey
-            self.register_hotkey(record_hotkey, self._on_record_toggle, "Record Toggle")
+            # Register recording hotkey based on mode
+            if recording_mode == 'hold':
+                # Hold mode: separate press and release handlers
+                self.register_hotkey(record_hotkey, self._on_record_press, "Record Press (Hold Mode)")
+                # Store the release callback for cleanup
+                self.registered_hotkeys[record_hotkey]['release_callback'] = self._on_record_release
+                keyboard.on_release_key(record_hotkey.split('+')[-1], self._on_record_release)
+            else:
+                # Toggle mode: single toggle handler
+                self.register_hotkey(record_hotkey, self._on_record_toggle, "Record Toggle")
 
             # Register window toggle hotkey (optional)
             # self.register_hotkey(self.default_window_hotkey, self._on_window_toggle, "Window Toggle")
@@ -76,7 +86,7 @@ class HotkeyManager:
             self.is_listening = True
 
             if self.logger:
-                self.logger.info(f"Global hotkeys started - Record: {record_hotkey}")
+                self.logger.info(f"Global hotkeys started - Record: {record_hotkey} (Mode: {recording_mode})")
 
         except Exception as e:
             if self.logger:
@@ -251,6 +261,73 @@ class HotkeyManager:
         except Exception as e:
             if self.logger:
                 self.logger.error(f"Error handling record toggle: {e}")
+
+    def _on_record_press(self):
+        """
+        Handle global hotkey press for hold mode.
+        Start recording when key is pressed down.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey pressed: Record Press (Hold Mode)")
+
+            # Only start if not already holding and not already recording
+            if not self.is_hotkey_held and not self.app.is_recording:
+                self.is_hotkey_held = True
+                self.app.after(0, self._handle_record_start)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in record press hotkey: {e}")
+
+    def _on_record_release(self, event=None):
+        """
+        Handle global hotkey release for hold mode.
+        Stop recording when key is released.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey released: Record Release (Hold Mode)")
+
+            # Only stop if we started via this hotkey
+            if self.is_hotkey_held and self.app.is_recording:
+                self.is_hotkey_held = False
+                self.app.after(0, self._handle_record_stop)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in record release hotkey: {e}")
+
+    def _handle_record_start(self):
+        """Start recording on the main UI thread (hold mode)."""
+        try:
+            if not self.app.is_recording:
+                self.app.start_recording()
+                self.app.tray_manager.show_recording_notification()
+
+                if self.logger:
+                    self.logger.info("Recording started via global hotkey (hold mode)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error starting recording: {e}")
+
+    def _handle_record_stop(self):
+        """Stop recording on the main UI thread (hold mode)."""
+        try:
+            if self.app.is_recording:
+                self.app.stop_recording()
+                self.app.tray_manager.show_notification(
+                    "Recording Stopped",
+                    "Processing transcription..."
+                )
+
+                if self.logger:
+                    self.logger.info("Recording stopped via global hotkey (hold mode)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error stopping recording: {e}")
 
     def _on_window_toggle(self):
         """

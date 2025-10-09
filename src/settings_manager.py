@@ -45,6 +45,7 @@ class SettingsManager:
             # Background mode settings
             "enable_global_hotkey": True,  # Enable global hotkeys
             "global_hotkey": "ctrl+shift+r",  # Global recording hotkey
+            "recording_mode": "toggle",  # Recording mode: "toggle" or "hold"
             "start_minimized": False,  # Start minimized to tray
             "minimize_to_tray": True,  # Minimize to tray instead of taskbar
             "show_notifications": True  # Show system notifications
