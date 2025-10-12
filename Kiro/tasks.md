@@ -347,11 +347,12 @@ The following tasks represent potential future enhancements to extend WisperFlow
     - _Requirements: Testing Strategy_
 
 - [ ] 24. Documentation and Help
-  - [ ] 24.1 Add in-app help system
+  - [x] 24.1 Add in-app help system
     - Create help panel
     - Add tooltips to UI elements
     - Include keyboard shortcut reference
     - _Requirements: Future Phase 2_
+    - _Status: ✅ COMPLETE_
   
   - [ ] 24.2 Create video tutorials
     - Record getting started tutorial
@@ -359,11 +360,74 @@ The following tasks represent potential future enhancements to extend WisperFlow
     - Add troubleshooting guides
     - _Requirements: Future Phase 3_
   
-  - [ ] 24.3 Add comprehensive logging
+  - [x] 24.3 Add comprehensive logging
     - Implement file-based logging
     - Add log rotation
     - Create log viewer in app
     - _Requirements: Future Phase 2_
+    - _Status: ✅ COMPLETE_
+
+- [ ] 25. System Tray and Background Mode
+  - [ ] 25.1 Implement system tray functionality
+    - [x] 25.1.1 Create TrayManager class
+
+
+
+      - Implement tray icon creation with pystray
+      - Create tray menu with Show/Hide, Start Recording, Settings, Exit options
+      - Handle tray icon click events (double-click to show/hide window)
+      - Implement window show/hide/toggle methods
+      - Run tray in separate thread to avoid blocking UI
+      - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6_
+    
+    - [ ] 25.1.2 Create icon assets and states
+      - Create idle state icon (gray microphone)
+      - Create recording state icon (red microphone)
+      - Create processing state icon (yellow/orange microphone)
+      - Implement icon state updates based on app state
+      - _Requirements: 13.1_
+    
+    - [ ] 25.1.3 Implement notification system
+      - Add notification support using plyer or win10toast
+      - Show notification when recording starts
+      - Show notification when recording stops
+      - Show notification with transcription preview when complete
+      - Make notifications clickable to show main window
+      - _Requirements: 14.2, 14.3, 14.4, 14.5_
+    
+    - [ ] 25.1.4 Create HotkeyManager class
+      - Implement global hotkey registration using keyboard library
+      - Add hotkey listener in separate thread
+      - Implement toggle recording hotkey (default: Ctrl+Shift+R)
+      - Implement show/hide window hotkey (default: Ctrl+Shift+W)
+      - Handle hotkey conflicts gracefully
+      - Add hotkey enable/disable functionality
+      - _Requirements: 14.1, 14.2, 14.3, 14.4, 14.5, 14.6_
+    
+    - [ ] 25.1.5 Update Settings UI for background mode
+      - Add "Background Mode" section to Settings panel
+      - Add "Start minimized to tray" checkbox
+      - Add "Minimize to tray instead of taskbar" checkbox
+      - Add "Show notifications" checkbox
+      - Add global hotkey configuration entry and button
+      - Save all background mode settings to settings.json
+      - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5_
+    
+    - [ ] 25.1.6 Integrate tray and hotkey with main app
+      - Initialize TrayManager and HotkeyManager in WisperFlowApp
+      - Connect tray menu actions to app methods
+      - Connect hotkey callbacks to recording and window methods
+      - Handle minimize to tray behavior
+      - Implement start minimized functionality
+      - Handle app exit from tray properly (cleanup resources)
+      - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 14.1, 14.2, 14.3, 15.1, 15.2_
+    
+    - [ ] 25.1.7 Update requirements.txt
+      - Add pystray>=0.19.4 for system tray support
+      - Add keyboard>=0.13.5 for global hotkeys
+      - Add plyer>=2.1.0 for cross-platform notifications
+      - Add Pillow (if not already present) for icon creation
+      - _Requirements: 13.1, 14.1_
 
 ## Notes
 

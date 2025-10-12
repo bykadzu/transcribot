@@ -27,6 +27,12 @@ from logging_manager import get_logging_manager, get_logger
 from log_viewer import LogViewerDialog
 from tray_manager import TrayManager
 from hotkey_manager import HotkeyManager
+from platform_utils import (
+    is_macos, is_windows, is_linux, 
+    get_platform_specific_settings,
+    setup_macos_permissions,
+    print_platform_info
+)
 
 # Appearance mode and color theme will be set by ThemeManager
 
@@ -52,6 +58,18 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.logging_manager = get_logging_manager()
         self.logger = get_logger("Main")
         self.logger.info("Initializing WisperFlow Local application")
+        
+        # Platform-specific initialization
+        if is_macos():
+            self.logger.info("Running on macOS - applying platform-specific settings")
+            setup_macos_permissions()
+        elif is_windows():
+            self.logger.info("Running on Windows")
+        elif is_linux():
+            self.logger.info("Running on Linux")
+        
+        # Print platform info for debugging
+        print_platform_info()
         
         # Initialize managers
         self.settings_manager = SettingsManager()

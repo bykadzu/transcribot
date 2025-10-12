@@ -5,6 +5,7 @@ Handles application settings and configuration
 
 import json
 import os
+from platform_utils import get_platform_specific_settings, is_macos, is_windows, is_linux
 
 
 class SettingsManager:
@@ -29,8 +30,9 @@ class SettingsManager:
             return self.get_default_settings()
     
     def get_default_settings(self):
-        """Get default settings"""
-        return {
+        """Get default settings with platform-specific values"""
+        # Base settings
+        settings = {
             "language": "English",
             "model": "base",
             "autosave": True,
@@ -50,6 +52,12 @@ class SettingsManager:
             "minimize_to_tray": True,  # Minimize to tray instead of taskbar
             "show_notifications": True  # Show system notifications
         }
+        
+        # Apply platform-specific settings
+        platform_settings = get_platform_specific_settings()
+        settings.update(platform_settings)
+        
+        return settings
     
     def save_settings(self):
         """Save settings to JSON file"""

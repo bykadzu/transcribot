@@ -1,0 +1,23 @@
+# macOS-specific dependencies for WisperFlow Local
+# Install these in addition to requirements.txt on macOS
+
+# macOS-specific audio backend (if needed)
+# Most dependencies in requirements.txt should work on macOS
+
+# For better audio device detection on macOS
+# sounddevice should work with CoreAudio automatically
+
+# macOS-specific system tray (pystray should work)
+# keyboard library may need special permissions on macOS
+
+# PyInstaller for building macOS app bundles
+pyinstaller>=6.0.0
+
+# Optional: py2app as alternative to PyInstaller
+# py2app>=0.28
+
+# For creating DMG installers
+# create-dmg (install via Homebrew: brew install create-dmg)
+
+# Note: Some packages may require Xcode Command Line Tools
+# Install with: xcode-select --install
