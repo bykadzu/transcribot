@@ -22,11 +22,15 @@ from dictionary_manager import DictionaryManager
 from correction_manager import CorrectionManager
 from speaker_diarization import SpeakerDiarization
 from theme_manager import ThemeManager
+from design_system.enhanced_theme_manager import EnhancedThemeManager
+from design_system.components import ModernSidebar
+from design_system.responsive import ResponsiveManager, ResponsiveButtonGroup, configure_responsive_grid, make_label_text_responsive
 from help_manager import HelpManager, HelpDialog, add_tooltip
 from logging_manager import get_logging_manager, get_logger
 from log_viewer import LogViewerDialog
 from tray_manager import TrayManager
 from hotkey_manager import HotkeyManager
+from ai_provider_manager import AIProviderManager
 from platform_utils import (
     is_macos, is_windows, is_linux, 
     get_platform_specific_settings,
@@ -73,17 +77,26 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Initialize managers
         self.settings_manager = SettingsManager()
-        self.theme_manager = ThemeManager(self.settings_manager)
+        self.theme_manager = EnhancedThemeManager(self.settings_manager)
         self.history_manager = HistoryManager()
         self.dictionary_manager = DictionaryManager()
         self.correction_manager = CorrectionManager()
         self.audio_recorder = AudioRecorder(self.settings_manager)
         self.transcription_engine = TranscriptionEngine(self.settings_manager, self.dictionary_manager)
         self.help_manager = HelpManager()
-        self.tray_manager = TrayManager(self, self.settings_manager, self.logger)
+        self.tray_manager = TrayManager(self, self.settings_manager)
         self.hotkey_manager = HotkeyManager(self, self.settings_manager, self.logger)
+        self.ai_provider_manager = AIProviderManager(self.settings_manager)
 
         self.logger.info("All managers initialized successfully")
+        
+        # Design system managers (from EnhancedThemeManager)
+        self.typography_manager = self.theme_manager.get_typography_manager()
+        self.icon_manager = self.theme_manager.get_icon_manager()
+        self.animation_manager = self.theme_manager.get_animation_manager()
+        
+        # Responsive design manager
+        self.responsive_manager = ResponsiveManager(self)
         
         # State variables
         self.is_recording = False
@@ -130,7 +143,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def create_ui(self):
         """Create the main user interface"""
-        # Configure grid
+        # Configure responsive grid layout
+        # Column 0: Sidebar (fixed width)
+        # Column 1: Main content (expandable)
+        self.grid_columnconfigure(0, weight=0, minsize=250)
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
         
@@ -144,72 +160,86 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.show_panel("record")
         
     def create_sidebar(self):
-        """Create the sidebar with navigation"""
-        self.sidebar = ctk.CTkFrame(self, width=250, corner_radius=0)
+        """Create the sidebar with modern navigation"""
+        # Create ModernSidebar with glassmorphic styling
+        self.sidebar = ModernSidebar(
+            self,
+            icon_manager=self.icon_manager,
+            width=250
+        )
         self.sidebar.grid(row=0, column=0, sticky="nsew")
-        self.sidebar.grid_rowconfigure(8, weight=1)
         
-        # Logo/Title
+        # Logo/Title with modern typography
         self.logo_label = ctk.CTkLabel(
             self.sidebar,
-            text="🎙️ WisperFlow Local",
-            font=ctk.CTkFont(size=20, weight="bold")
+            text="WisperFlow Local",
+            font=self.typography_manager.get_font('heading'),
+            text_color=self.theme_manager.get_color('text_primary')
         )
         self.logo_label.grid(row=0, column=0, padx=20, pady=(20, 30))
         
-        # Navigation buttons
-        self.nav_buttons = {}
+        # Navigation items with vector icons
         nav_items = [
-            ("record", "🎤 Record", 1),
-            ("history", "📜 History", 2),
-            ("dictionary", "📖 Dictionary", 3),
-            ("edit", "✏️ Edit", 4),
-            ("settings", "⚙️ Settings", 5),
-            ("help", "❓ Help", 6)
+            ("record", "Record", "microphone", 1),
+            ("history", "History", "history", 2),
+            ("dictionary", "Dictionary", "dictionary", 3),
+            ("edit", "Edit", "edit", 4),
+            ("settings", "Settings", "settings", 5),
+            ("help", "Help", "help", 6)
         ]
         
-        for key, text, row in nav_items:
-            btn = ctk.CTkButton(
-                self.sidebar,
-                text=text,
+        # Add navigation items to ModernSidebar
+        self.nav_buttons = {}
+        for key, label, icon, row in nav_items:
+            self.sidebar.add_nav_item(
+                key=key,
+                label=label,
+                icon=icon,
                 command=lambda k=key: self.show_panel(k),
-                height=45,
-                font=ctk.CTkFont(size=14),
-                fg_color="transparent",
-                text_color=("gray10", "gray90"),
-                hover_color=("gray70", "gray30"),
-                anchor="w"
+                row=row
             )
-            btn.grid(row=row, column=0, padx=20, pady=5, sticky="ew")
-            self.nav_buttons[key] = btn
+            # Store reference for compatibility
+            self.nav_buttons[key] = self.sidebar._nav_buttons[key]
         
-        # Current device indicator
-        self.device_label = ctk.CTkLabel(
+        # Current device indicator as modern badge
+        device_frame = ctk.CTkFrame(
             self.sidebar,
+            fg_color=self.theme_manager.get_color('surface'),
+            corner_radius=8
+        )
+        device_frame.grid(row=9, column=0, padx=20, pady=(10, 5), sticky="ew")
+        
+        self.device_label = ctk.CTkLabel(
+            device_frame,
             text="",
-            font=ctk.CTkFont(size=10),
-            text_color="#b0b0b0",
+            font=self.typography_manager.get_font('caption'),
+            text_color=self.theme_manager.get_color('text_secondary'),
             wraplength=210,
             justify="left"
         )
-        self.device_label.grid(row=9, column=0, padx=20, pady=(10, 5), sticky="w")
+        self.device_label.pack(padx=10, pady=8)
         self.update_device_indicator()
 
-        # Version info at bottom
+        # Version info with modern typography and spacing
         self.version_label = ctk.CTkLabel(
             self.sidebar,
             text="Version 1.0.0\nPrivacy-First Transcription",
-            font=ctk.CTkFont(size=10),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font('caption'),
+            text_color=self.theme_manager.get_color('text_tertiary')
         )
         self.version_label.grid(row=10, column=0, padx=20, pady=20)
         
     def create_main_content(self):
-        """Create the main content area"""
+        """Create the main content area with responsive grid"""
         self.main_content = ctk.CTkFrame(self, corner_radius=0)
         self.main_content.grid(row=0, column=1, sticky="nsew", padx=20, pady=20)
-        self.main_content.grid_columnconfigure(0, weight=1)
-        self.main_content.grid_rowconfigure(0, weight=1)
+        
+        # Configure responsive grid for main content
+        configure_responsive_grid(
+            self.main_content,
+            columns=[(0, 1)],  # Single column that expands
+            rows=[(0, 1)]      # Single row that expands
+        )
         
         # Create all panels
         self.create_record_panel()
@@ -233,47 +263,71 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         header_frame = ctk.CTkFrame(self.record_panel, fg_color="transparent")
         header_frame.pack(fill="x", padx=20, pady=(20, 10))
         
+        # Title with modern typography (display font)
         title_label = ctk.CTkLabel(
             header_frame,
             text="Audio Transcription",
-            font=ctk.CTkFont(size=28, weight="bold")
+            font=self.typography_manager.get_font('display'),
+            text_color=self.theme_manager.get_color('text_primary')
         )
         title_label.pack(side="left")
         
-        self.status_label = ctk.CTkLabel(
+        # Status label with modern badge styling
+        status_badge_frame = ctk.CTkFrame(
             header_frame,
+            fg_color=self.theme_manager.get_color('surface'),
+            corner_radius=12,
+            height=32
+        )
+        status_badge_frame.pack(side="right", padx=5)
+        
+        self.status_label = ctk.CTkLabel(
+            status_badge_frame,
             text="● Ready to Record",
-            font=ctk.CTkFont(size=14),
+            font=self.typography_manager.get_font('body-medium'),
             text_color="#4ade80"
         )
-        self.status_label.pack(side="right")
+        self.status_label.pack(padx=12, pady=6)
         
-        # Subtitle with drag-and-drop hint
+        # Subtitle with high-contrast white text (responsive wrapping)
         subtitle = ctk.CTkLabel(
             self.record_panel,
             text="Click the microphone button to start recording, drag audio files here, or import from file browser",
-            font=ctk.CTkFont(size=14),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font('body'),
+            text_color=self.theme_manager.get_color('text_secondary'),
+            wraplength=700
         )
         subtitle.pack(padx=20, pady=(0, 20))
+        
+        # Make subtitle text responsive
+        make_label_text_responsive(subtitle, self.responsive_manager, base_wraplength=700, min_wraplength=400)
         
         # Recording button container
         recording_container = ctk.CTkFrame(self.record_panel, fg_color="transparent")
         recording_container.pack(pady=30)
         
-        # Main record button
+        # Main record button with vector icon and modern styling
+        # Create button with larger size and prominence
         self.record_button = ctk.CTkButton(
             recording_container,
-            text="🎤",
-            width=120,
-            height=120,
-            corner_radius=60,
+            text="",  # Text will be set with icon
+            width=140,
+            height=140,
+            corner_radius=70,
             font=ctk.CTkFont(size=48),
             command=self.toggle_recording,
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#a78bfa", "#8b5cf6"),  # Modern purple gradient
+            hover_color=("#8b5cf6", "#7c3aed"),
+            border_width=0
         )
+        
+        # Use simple, clear microphone emoji (better than complex icon)
+        self.record_button.configure(text="🎤", font=ctk.CTkFont(size=64))
+        
         self.record_button.pack()
+        
+        # Hover effects disabled for better performance
+        
         recording_mode = self.settings_manager.get_setting("recording_mode", "toggle")
         tooltip_text = "Click to start/stop recording\n"
         if recording_mode == "hold":
@@ -308,84 +362,133 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         self.shortcut_hint_label.pack(pady=(10, 0))
         
-        # Transcription area
-        transcription_frame = ctk.CTkFrame(self.record_panel)
+        # Transcription area with ModernCard styling
+        from design_system.components import ModernCard
+        transcription_frame = ModernCard(
+            self.record_panel,
+            elevation='medium'
+        )
         transcription_frame.pack(fill="both", expand=True, padx=20, pady=20)
         
-        # Transcription header with word count
+        # Transcription header with word count and modern typography
         trans_header_frame = ctk.CTkFrame(transcription_frame, fg_color="transparent")
         trans_header_frame.pack(fill="x", padx=10, pady=(10, 5))
 
         transcription_label = ctk.CTkLabel(
             trans_header_frame,
             text="Transcription",
-            font=ctk.CTkFont(size=14, weight="bold")
+            font=self.typography_manager.get_font('subheading'),
+            text_color=self.theme_manager.get_color('text_primary')
         )
         transcription_label.pack(side="left")
 
         self.word_count_label = ctk.CTkLabel(
             trans_header_frame,
             text="",
-            font=ctk.CTkFont(size=11),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font('caption'),
+            text_color=self.theme_manager.get_color('text_secondary')
         )
         self.word_count_label.pack(side="right")
         
         self.transcription_text = ctk.CTkTextbox(
             transcription_frame,
-            font=ctk.CTkFont(size=13),
-            wrap="word"
+            font=self.typography_manager.get_font('body'),
+            wrap="word",
+            height=150  # Set minimum height to ensure buttons below stay visible
         )
         self.transcription_text.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self.transcription_text.insert("1.0", "Your transcription will appear here...")
         self.transcription_text.configure(state="disabled")
         
-        # Action buttons
+        # Action buttons with modern styling and vector icons
+        # Compact design with icons and small text labels
         button_frame = ctk.CTkFrame(self.record_panel, fg_color="transparent")
-        button_frame.pack(fill="x", padx=20, pady=(0, 10))
+        button_frame.pack(side="bottom", padx=20, pady=(0, 10))
 
+        # Copy button
+        copy_container = ctk.CTkFrame(button_frame, fg_color="transparent")
+        copy_container.pack(side="left", padx=3)
+        
         self.copy_button = ctk.CTkButton(
-            button_frame,
-            text="📋 Copy",
+            copy_container,
+            text="📋",
             command=self.copy_to_clipboard,
-            width=120,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
             state="disabled"
         )
-        self.copy_button.pack(side="left", padx=5)
-        add_tooltip(self.copy_button, "Copy transcription to clipboard (Ctrl+C)")
+        self.copy_button.pack()
+        ctk.CTkLabel(copy_container, text="Copy", font=ctk.CTkFont(size=9), text_color="#888").pack()
 
+        # Export button
+        export_container = ctk.CTkFrame(button_frame, fg_color="transparent")
+        export_container.pack(side="left", padx=3)
+        
         self.export_button = ctk.CTkButton(
-            button_frame,
-            text="💾 Export",
+            export_container,
+            text="💾",
             command=self.export_transcription,
-            width=120,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
             state="disabled"
         )
-        self.export_button.pack(side="left", padx=5)
-        add_tooltip(self.export_button, "Export transcription to file\nSupports TXT, MD, JSON, DOCX, PDF, SRT, VTT")
+        self.export_button.pack()
+        ctk.CTkLabel(export_container, text="Export", font=ctk.CTkFont(size=9), text_color="#888").pack()
 
+        # Clear button
+        clear_container = ctk.CTkFrame(button_frame, fg_color="transparent")
+        clear_container.pack(side="left", padx=3)
+        
         self.clear_button = ctk.CTkButton(
-            button_frame,
-            text="🗑️ Clear",
+            clear_container,
+            text="🗑️",
             command=self.clear_transcription,
-            width=120,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
             fg_color="gray",
             hover_color="darkgray",
             state="disabled"
         )
-        self.clear_button.pack(side="left", padx=5)
-        add_tooltip(self.clear_button, "Clear current transcription (Ctrl+E)")
+        self.clear_button.pack()
+        ctk.CTkLabel(clear_container, text="Clear", font=ctk.CTkFont(size=9), text_color="#888").pack()
 
+        # Magic Wand button
+        magic_container = ctk.CTkFrame(button_frame, fg_color="transparent")
+        magic_container.pack(side="left", padx=3)
+        
+        self.magic_wand_button = ctk.CTkButton(
+            magic_container,
+            text="✨",
+            command=self.enhance_with_ai,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
+            fg_color=("#8d64ec", "#7e44e1"),
+            hover_color=("#7e44e1", "#6f32ce"),
+            state="disabled"
+        )
+        self.magic_wand_button.pack()
+        ctk.CTkLabel(magic_container, text="Enhance", font=ctk.CTkFont(size=9), text_color="#888").pack()
+
+        # Import button
+        import_container = ctk.CTkFrame(button_frame, fg_color="transparent")
+        import_container.pack(side="left", padx=3)
+        
         self.import_button = ctk.CTkButton(
-            button_frame,
-            text="📁 Import Audio",
+            import_container,
+            text="📁",
             command=self.open_file_browser,
-            width=140,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
             fg_color=("#8d64ec", "#7e44e1"),
             hover_color=("#7e44e1", "#6f32ce")
         )
-        self.import_button.pack(side="right", padx=5)
-        add_tooltip(self.import_button, "Import audio files for transcription\nOr drag and drop files onto the window")
+        self.import_button.pack()
+        ctk.CTkLabel(import_container, text="Import", font=ctk.CTkFont(size=9), text_color="#888").pack()
 
         # Status feedback label
         self.action_status_label = ctk.CTkLabel(
@@ -424,14 +527,23 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         """
         Create a visual overlay that appears when files are dragged over the window.
         This provides clear visual feedback to users that they can drop files here.
+        Enhanced with glassmorphic styling and vector icons.
         """
-        # Create overlay frame (initially hidden)
-        self.drag_overlay = ctk.CTkFrame(
+        # Create overlay frame with glassmorphic styling (initially hidden)
+        from design_system.components import GlassFrame
+        self.drag_overlay = GlassFrame(
             self.record_panel,
-            fg_color=("#8d64ec", "#7e44e1"),  # Purple color matching app theme
-            corner_radius=10,
+            transparency=0.85,
+            elevation='high',
+            corner_radius=16,
+            border_color=self.theme_manager.get_color('accent')
+        )
+        
+        # Apply modern purple gradient background
+        self.drag_overlay.configure(
+            fg_color=("#a78bfa", "#8b5cf6"),
             border_width=3,
-            border_color=("#a78bfa", "#9333ea")  # Lighter purple border
+            border_color=("#c4b5fd", "#a78bfa")
         )
 
         # Overlay content
@@ -441,29 +553,41 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         overlay_content.place(relx=0.5, rely=0.5, anchor="center")
 
-        # Icon
-        icon_label = ctk.CTkLabel(
-            overlay_content,
-            text="📁",
-            font=ctk.CTkFont(size=64)
-        )
-        icon_label.pack(pady=(0, 10))
+        # Icon with vector graphic
+        try:
+            import_icon = self.icon_manager.get_icon('import', size=80, color='#ffffff')
+            icon_label = ctk.CTkLabel(
+                overlay_content,
+                image=import_icon,
+                text=""
+            )
+            icon_label.image = import_icon  # Keep reference
+        except Exception as e:
+            # Fallback to emoji
+            icon_label = ctk.CTkLabel(
+                overlay_content,
+                text="📁",
+                font=ctk.CTkFont(size=64)
+            )
+            self.logger.warning(f"Failed to load import icon for drag overlay: {e}")
+        
+        icon_label.pack(pady=(0, 20))
 
-        # Text
+        # Text with modern typography
         text_label = ctk.CTkLabel(
             overlay_content,
             text="Drop Audio Files Here",
-            font=ctk.CTkFont(size=24, weight="bold"),
-            text_color="white"
+            font=self.typography_manager.get_font('heading'),
+            text_color="#ffffff"
         )
         text_label.pack(pady=5)
 
-        # Supported formats
+        # Supported formats with modern typography
         formats_label = ctk.CTkLabel(
             overlay_content,
             text="Supported: WAV, MP3, M4A, FLAC, OGG, WMA, AAC",
-            font=ctk.CTkFont(size=14),
-            text_color=("#e9d5ff", "#ddd6fe")  # Light purple
+            font=self.typography_manager.get_font('body'),
+            text_color=("#f3e8ff", "#e9d5ff")  # Light purple
         )
         formats_label.pack(pady=5)
 
@@ -598,13 +722,18 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         return paths
 
     def show_drag_overlay(self):
-        """Show the drag-and-drop overlay with animation effect."""
+        """Show the drag-and-drop overlay with smooth fade-in animation."""
         self.drag_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
         # Lift overlay to top
         self.drag_overlay.lift()
+        
+        # Apply fade-in animation
+        self.animation_manager.fade_in(self.drag_overlay, duration=200)
 
     def hide_drag_overlay(self):
-        """Hide the drag-and-drop overlay."""
+        """Hide the drag-and-drop overlay with smooth fade-out."""
+        # For now, just hide immediately (fade-out would require opacity support)
+        # In future, could implement with color transitions
         self.drag_overlay.place_forget()
 
     def get_audio_file_info(self, file_path):
@@ -885,6 +1014,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.copy_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.clear_button.configure(state="disabled")
+        self.magic_wand_button.configure(state="disabled")
 
         # Start transcription in separate thread
         threading.Thread(
@@ -945,6 +1075,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                         self.copy_button.configure(state="normal")
                         self.export_button.configure(state="normal")
                         self.clear_button.configure(state="normal")
+                        self.magic_wand_button.configure(state="normal")
 
                         # Reset status
                         self.status_label.configure(text="● Ready to Record", text_color="#4ade80")
@@ -1211,6 +1342,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.copy_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.clear_button.configure(state="disabled")
+        self.magic_wand_button.configure(state="disabled")
         self.import_button.configure(state="disabled")
         
         # Start transcription in separate thread
@@ -1334,6 +1466,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.copy_button.configure(state="disabled")  # No single transcription to copy
         self.export_button.configure(state="disabled")  # No single transcription to export
         self.clear_button.configure(state="normal")
+        self.magic_wand_button.configure(state="disabled")  # No single transcription to enhance
         self.import_button.configure(state="normal")
         
         # Reset batch state
@@ -1345,147 +1478,176 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         """Create the history panel"""
         self.history_panel = ctk.CTkFrame(self.main_content)
         
-        # Header
+        # Header with modern typography
         header_frame = ctk.CTkFrame(self.history_panel, fg_color="transparent")
-        header_frame.pack(fill="x", padx=20, pady=(20, 10))
+        header_frame.pack(fill="x", padx=20, pady=(24, 12))
         
         title_label = ctk.CTkLabel(
             header_frame,
             text="Transcription History",
-            font=ctk.CTkFont(size=28, weight="bold")
+            font=self.theme_manager.typography.get_font("display"),
+            text_color=self.theme_manager.get_color("text_primary")
         )
         title_label.pack(side="left")
         
-        # Results count label
+        # Results count label with modern styling
         self.history_count_label = ctk.CTkLabel(
             header_frame,
             text="",
-            font=ctk.CTkFont(size=14),
-            text_color="#b0b0b0"
+            font=self.theme_manager.typography.get_font("body"),
+            text_color=self.theme_manager.get_color("text_secondary")
         )
         self.history_count_label.pack(side="right")
         
-        # Subtitle
+        # Subtitle with modern typography (responsive wrapping)
         subtitle = ctk.CTkLabel(
             self.history_panel,
             text="View and manage your previous recordings",
-            font=ctk.CTkFont(size=14),
-            text_color="#b0b0b0"
+            font=self.theme_manager.typography.get_font("body"),
+            text_color=self.theme_manager.get_color("text_secondary"),
+            wraplength=700
         )
-        subtitle.pack(padx=20, pady=(0, 10))
+        subtitle.pack(padx=20, pady=(0, 16))
+        make_label_text_responsive(subtitle, self.responsive_manager, base_wraplength=700, min_wraplength=400)
         
-        # Search and filter section
-        search_filter_frame = ctk.CTkFrame(self.history_panel)
-        search_filter_frame.pack(fill="x", padx=20, pady=(0, 10))
+        # Search and filter section with modern styling
+        from design_system.components import ModernCard, ModernInput, ModernButton
         
-        # Search bar
+        search_filter_card = ModernCard(
+            self.history_panel,
+            elevation="low",
+            corner_radius=12
+        )
+        search_filter_card.pack(fill="x", padx=20, pady=(0, 16))
+        
+        search_filter_frame = ctk.CTkFrame(search_filter_card, fg_color="transparent")
+        search_filter_frame.pack(fill="x", padx=16, pady=12)
+        
+        # Search bar with icon
         search_row = ctk.CTkFrame(search_filter_frame, fg_color="transparent")
-        search_row.pack(fill="x", padx=10, pady=(10, 5))
+        search_row.pack(fill="x", pady=(0, 8))
         
-        self.history_search_entry = ctk.CTkEntry(
-            search_row,
-            placeholder_text="🔍 Search transcriptions...",
-            height=35
+        # Search icon
+        search_icon = self.icon_manager.get_icon(
+            "search", 
+            size=20, 
+            color=self.theme_manager.get_color("text_secondary")
         )
-        self.history_search_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        search_icon_label = ctk.CTkLabel(
+            search_row,
+            text="",
+            image=search_icon
+        )
+        search_icon_label.image = search_icon
+        search_icon_label.pack(side="left", padx=(0, 8))
+        
+        self.history_search_entry = ModernInput(
+            search_row,
+            placeholder_text="Search transcriptions...",
+            height=40
+        )
+        self.history_search_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.history_search_entry.bind("<KeyRelease>", lambda e: self.refresh_history())
         
-        # Clear search button
-        self.clear_search_btn = ctk.CTkButton(
+        # Clear search button with icon
+        try:
+            clear_icon = self.icon_manager.get_icon('x', size=20, color='#ffffff')
+        except:
+            clear_icon = None
+        
+        self.clear_search_btn = ModernButton(
             search_row,
-            text="✕",
-            width=35,
-            height=35,
-            command=self.clear_history_search,
-            fg_color="gray",
-            hover_color="darkgray"
+            text="✕" if not clear_icon else "",
+            icon=clear_icon,
+            variant="ghost",
+            width=40,
+            height=40,
+            command=self.clear_history_search
         )
         self.clear_search_btn.pack(side="left")
         
         # Filter row 1 - Language and Date
         filter_row1 = ctk.CTkFrame(search_filter_frame, fg_color="transparent")
-        filter_row1.pack(fill="x", padx=10, pady=(5, 5))
+        filter_row1.pack(fill="x", pady=(0, 8))
         
-        # Language filter
-        lang_label = ctk.CTkLabel(filter_row1, text="Language:", font=ctk.CTkFont(size=12))
-        lang_label.pack(side="left", padx=(0, 5))
+        # Language filter with modern styling
+        lang_label = ctk.CTkLabel(
+            filter_row1, 
+            text="Language:", 
+            font=self.theme_manager.typography.get_font("body-medium"),
+            text_color=self.theme_manager.get_color("text_secondary")
+        )
+        lang_label.pack(side="left", padx=(0, 8))
         
         # Get unique languages from history
         self.history_language_filter = ctk.CTkOptionMenu(
             filter_row1,
             values=["All Languages"],
             width=150,
-            height=30,
+            height=36,
+            fg_color=self.theme_manager.get_color("surface"),
+            button_color=self.theme_manager.get_color("primary"),
+            button_hover_color=self.theme_manager.get_color("primary_hover"),
             command=lambda v: self.refresh_history()
         )
-        self.history_language_filter.pack(side="left", padx=(0, 15))
-        
-        # Date range filters
-        date_label = ctk.CTkLabel(filter_row1, text="From:", font=ctk.CTkFont(size=12))
-        date_label.pack(side="left", padx=(0, 5))
-        
-        self.history_date_from = ctk.CTkEntry(
-            filter_row1,
-            placeholder_text="YYYY-MM-DD",
-            width=120,
-            height=30
-        )
-        self.history_date_from.pack(side="left", padx=(0, 10))
-        self.history_date_from.bind("<KeyRelease>", lambda e: self.refresh_history())
-        
-        to_label = ctk.CTkLabel(filter_row1, text="To:", font=ctk.CTkFont(size=12))
-        to_label.pack(side="left", padx=(0, 5))
-        
-        self.history_date_to = ctk.CTkEntry(
-            filter_row1,
-            placeholder_text="YYYY-MM-DD",
-            width=120,
-            height=30
-        )
-        self.history_date_to.pack(side="left", padx=(0, 10))
-        self.history_date_to.bind("<KeyRelease>", lambda e: self.refresh_history())
+        self.history_language_filter.pack(side="left", padx=(0, 16))
         
         # Filter row 2 - Duration and Sort
         filter_row2 = ctk.CTkFrame(search_filter_frame, fg_color="transparent")
-        filter_row2.pack(fill="x", padx=10, pady=(5, 10))
+        filter_row2.pack(fill="x")
         
-        # Duration filter
-        duration_label = ctk.CTkLabel(filter_row2, text="Duration:", font=ctk.CTkFont(size=12))
-        duration_label.pack(side="left", padx=(0, 5))
+        # Duration filter with modern styling
+        duration_label = ctk.CTkLabel(
+            filter_row2, 
+            text="Duration:", 
+            font=self.theme_manager.typography.get_font("body-medium"),
+            text_color=self.theme_manager.get_color("text_secondary")
+        )
+        duration_label.pack(side="left", padx=(0, 8))
         
         self.history_duration_filter = ctk.CTkOptionMenu(
             filter_row2,
             values=["All Durations", "< 30 seconds", "30s - 1 min", "1 - 5 min", "5 - 10 min", "> 10 min"],
             width=150,
-            height=30,
+            height=36,
+            fg_color=self.theme_manager.get_color("surface"),
+            button_color=self.theme_manager.get_color("primary"),
+            button_hover_color=self.theme_manager.get_color("primary_hover"),
             command=lambda v: self.refresh_history()
         )
-        self.history_duration_filter.pack(side="left", padx=(0, 15))
+        self.history_duration_filter.pack(side="left", padx=(0, 16))
         
-        # Sort options
-        sort_label = ctk.CTkLabel(filter_row2, text="Sort by:", font=ctk.CTkFont(size=12))
-        sort_label.pack(side="left", padx=(0, 5))
+        # Sort options with modern styling
+        sort_label = ctk.CTkLabel(
+            filter_row2, 
+            text="Sort by:", 
+            font=self.theme_manager.typography.get_font("body-medium"),
+            text_color=self.theme_manager.get_color("text_secondary")
+        )
+        sort_label.pack(side="left", padx=(0, 8))
         
         self.history_sort_option = ctk.CTkOptionMenu(
             filter_row2,
             values=["Newest First", "Oldest First", "Longest First", "Shortest First", "A-Z", "Z-A"],
             width=150,
-            height=30,
+            height=36,
+            fg_color=self.theme_manager.get_color("surface"),
+            button_color=self.theme_manager.get_color("primary"),
+            button_hover_color=self.theme_manager.get_color("primary_hover"),
             command=lambda v: self.refresh_history()
         )
-        self.history_sort_option.pack(side="left", padx=(0, 15))
+        self.history_sort_option.pack(side="left", padx=(0, 16))
         
-        # Clear filters button
-        clear_filters_btn = ctk.CTkButton(
+        # Clear filters button with modern styling
+        clear_filters_btn = ModernButton(
             filter_row2,
             text="Clear Filters",
-            width=100,
-            height=30,
-            command=self.clear_history_filters,
-            fg_color="gray",
-            hover_color="darkgray"
+            variant="secondary",
+            width=110,
+            height=36,
+            command=self.clear_history_filters
         )
-        clear_filters_btn.pack(side="left", padx=(10, 0))
+        clear_filters_btn.pack(side="left", padx=(8, 0))
         
         # History list (scrollable)
         self.history_scrollable = ctk.CTkScrollableFrame(self.history_panel)
@@ -1496,6 +1658,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
     
     def create_dictionary_panel(self):
         """Create the dictionary management panel"""
+        from design_system.components import ModernInput, ModernButton, ModernCard
+        
         self.dictionary_panel = ctk.CTkFrame(self.main_content)
         
         # Header
@@ -1505,7 +1669,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         title_label = ctk.CTkLabel(
             header_frame,
             text="Custom Dictionary",
-            font=ctk.CTkFont(size=28, weight="bold")
+            font=self.typography_manager.get_font("display")
         )
         title_label.pack(side="left")
         
@@ -1513,28 +1677,30 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.dict_stats_label = ctk.CTkLabel(
             header_frame,
             text="0 entries",
-            font=ctk.CTkFont(size=14),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font("body"),
+            text_color=("#e0e0e0", "#a0a0a0")
         )
         self.dict_stats_label.pack(side="right")
         
-        # Subtitle
+        # Subtitle (responsive wrapping)
         subtitle = ctk.CTkLabel(
             self.dictionary_panel,
             text="Add custom words and technical terms to improve transcription accuracy",
-            font=ctk.CTkFont(size=14),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font("body"),
+            text_color=("#e0e0e0", "#a0a0a0"),
+            wraplength=700
         )
         subtitle.pack(padx=20, pady=(0, 20))
+        make_label_text_responsive(subtitle, self.responsive_manager, base_wraplength=700, min_wraplength=400)
         
-        # Add entry section
-        add_frame = ctk.CTkFrame(self.dictionary_panel)
+        # Add entry section with ModernCard
+        add_frame = ModernCard(self.dictionary_panel, elevation="medium")
         add_frame.pack(fill="x", padx=20, pady=(0, 20))
         
         add_header = ctk.CTkLabel(
             add_frame,
             text="Add New Entry",
-            font=ctk.CTkFont(size=16, weight="bold")
+            font=self.typography_manager.get_font("heading")
         )
         add_header.pack(padx=15, pady=(15, 10), anchor="w")
         
@@ -1542,38 +1708,50 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         input_frame = ctk.CTkFrame(add_frame, fg_color="transparent")
         input_frame.pack(fill="x", padx=15, pady=(0, 15))
         
-        # Word input
-        word_label = ctk.CTkLabel(input_frame, text="Word:", font=ctk.CTkFont(size=12))
-        word_label.grid(row=0, column=0, padx=(0, 10), pady=5, sticky="w")
+        # Word input with ModernInput
+        word_label = ctk.CTkLabel(
+            input_frame, 
+            text="Word:", 
+            font=self.typography_manager.get_font("body-medium")
+        )
+        word_label.grid(row=0, column=0, padx=(0, 10), pady=8, sticky="w")
         
-        self.dict_word_entry = ctk.CTkEntry(
+        self.dict_word_entry = ModernInput(
             input_frame,
             placeholder_text="Enter word or phrase",
             width=200
         )
-        self.dict_word_entry.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
+        self.dict_word_entry.grid(row=0, column=1, padx=5, pady=8, sticky="ew")
         
-        # Replacement input
-        replacement_label = ctk.CTkLabel(input_frame, text="Replacement:", font=ctk.CTkFont(size=12))
-        replacement_label.grid(row=1, column=0, padx=(0, 10), pady=5, sticky="w")
+        # Replacement input with ModernInput
+        replacement_label = ctk.CTkLabel(
+            input_frame, 
+            text="Replacement:", 
+            font=self.typography_manager.get_font("body-medium")
+        )
+        replacement_label.grid(row=1, column=0, padx=(0, 10), pady=8, sticky="w")
         
-        self.dict_replacement_entry = ctk.CTkEntry(
+        self.dict_replacement_entry = ModernInput(
             input_frame,
             placeholder_text="How to display it (optional)",
             width=200
         )
-        self.dict_replacement_entry.grid(row=1, column=1, padx=5, pady=5, sticky="ew")
+        self.dict_replacement_entry.grid(row=1, column=1, padx=5, pady=8, sticky="ew")
         
-        # Phonetic input
-        phonetic_label = ctk.CTkLabel(input_frame, text="Phonetic:", font=ctk.CTkFont(size=12))
-        phonetic_label.grid(row=2, column=0, padx=(0, 10), pady=5, sticky="w")
+        # Phonetic input with ModernInput
+        phonetic_label = ctk.CTkLabel(
+            input_frame, 
+            text="Phonetic:", 
+            font=self.typography_manager.get_font("body-medium")
+        )
+        phonetic_label.grid(row=2, column=0, padx=(0, 10), pady=8, sticky="w")
         
-        self.dict_phonetic_entry = ctk.CTkEntry(
+        self.dict_phonetic_entry = ModernInput(
             input_frame,
             placeholder_text="Pronunciation hint (optional)",
             width=200
         )
-        self.dict_phonetic_entry.grid(row=2, column=1, padx=5, pady=5, sticky="ew")
+        self.dict_phonetic_entry.grid(row=2, column=1, padx=5, pady=8, sticky="ew")
         
         # Case sensitive checkbox
         self.dict_case_var = ctk.BooleanVar(value=False)
@@ -1581,21 +1759,21 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             input_frame,
             text="Case sensitive",
             variable=self.dict_case_var,
-            font=ctk.CTkFont(size=12)
+            font=self.typography_manager.get_font("body")
         )
-        self.dict_case_check.grid(row=3, column=1, padx=5, pady=5, sticky="w")
+        self.dict_case_check.grid(row=3, column=1, padx=5, pady=8, sticky="w")
         
         input_frame.grid_columnconfigure(1, weight=1)
         
-        # Add button
-        add_button = ctk.CTkButton(
+        # Add button with icon
+        add_icon = self.icon_manager.get_icon("plus", size=16, color="#ffffff")
+        add_button = ModernButton(
             add_frame,
-            text="➕ Add Entry",
+            text="Add Entry",
             command=self.add_dictionary_entry,
-            height=35,
-            font=ctk.CTkFont(size=13, weight="bold"),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            variant="primary",
+            icon=add_icon,
+            height=38
         )
         add_button.pack(padx=15, pady=(0, 15))
         
@@ -1603,17 +1781,24 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         search_frame = ctk.CTkFrame(self.dictionary_panel, fg_color="transparent")
         search_frame.pack(fill="x", padx=20, pady=(0, 10))
         
-        self.dict_search_entry = ctk.CTkEntry(
+        # Search input with icon
+        search_icon = self.icon_manager.get_icon("search", size=16, color="#a0a0a0")
+        self.dict_search_entry = ModernInput(
             search_frame,
-            placeholder_text="🔍 Search dictionary...",
-            height=35
+            placeholder_text="Search dictionary...",
+            icon=search_icon,
+            height=38
         )
         self.dict_search_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
         self.dict_search_entry.bind("<KeyRelease>", lambda e: self.refresh_dictionary())
         
         # Sort dropdown
-        sort_label = ctk.CTkLabel(search_frame, text="Sort by:", font=ctk.CTkFont(size=12))
-        sort_label.pack(side="left", padx=(0, 5))
+        sort_label = ctk.CTkLabel(
+            search_frame, 
+            text="Sort by:", 
+            font=self.typography_manager.get_font("body")
+        )
+        sort_label.pack(side="left", padx=(0, 8))
         
         self.dict_sort_var = ctk.StringVar(value="Word")
         sort_menu = ctk.CTkOptionMenu(
@@ -1621,12 +1806,17 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             values=["Word", "Created", "Usage"],
             variable=self.dict_sort_var,
             command=lambda x: self.refresh_dictionary(),
-            width=120
+            width=120,
+            height=38,
+            font=self.typography_manager.get_font("body"),
+            fg_color=("#2a2a3e", "#1a1a2e"),
+            button_color=("#8d64ec", "#7e44e1"),
+            button_hover_color=("#7e44e1", "#6f32ce")
         )
         sort_menu.pack(side="left")
         
         # Dictionary entries list
-        list_frame = ctk.CTkFrame(self.dictionary_panel)
+        list_frame = ModernCard(self.dictionary_panel, elevation="medium")
         list_frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
         
         # Scrollable frame for entries
@@ -1636,41 +1826,55 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         self.dict_scroll_frame.pack(fill="both", expand=True, padx=10, pady=10)
         
-        # Action buttons at bottom
+        # Action buttons at bottom (responsive)
         action_frame = ctk.CTkFrame(self.dictionary_panel, fg_color="transparent")
         action_frame.pack(fill="x", padx=20, pady=(0, 20))
         
-        export_btn = ctk.CTkButton(
+        # Export button with icon
+        export_icon = self.icon_manager.get_icon("upload", size=16, color="#8d64ec")
+        export_btn = ModernButton(
             action_frame,
-            text="📤 Export Dictionary",
+            text="Export Dictionary",
             command=self.export_dictionary,
-            height=35,
-            fg_color="transparent",
-            border_width=2,
-            border_color=("#8d64ec", "#7e44e1")
+            variant="secondary",
+            icon=export_icon,
+            height=38
         )
-        export_btn.pack(side="left", padx=(0, 10))
         
-        import_btn = ctk.CTkButton(
+        # Import button with icon
+        import_icon = self.icon_manager.get_icon("download", size=16, color="#8d64ec")
+        import_btn = ModernButton(
             action_frame,
-            text="📥 Import Dictionary",
+            text="Import Dictionary",
             command=self.import_dictionary,
-            height=35,
-            fg_color="transparent",
-            border_width=2,
-            border_color=("#8d64ec", "#7e44e1")
+            variant="secondary",
+            icon=import_icon,
+            height=38
         )
-        import_btn.pack(side="left", padx=(0, 10))
         
-        clear_btn = ctk.CTkButton(
+        # Clear button with icon
+        clear_icon = self.icon_manager.get_icon("trash-2", size=16, color="#ffffff")
+        clear_btn = ModernButton(
             action_frame,
-            text="🗑️ Clear All",
+            text="Clear All",
             command=self.clear_dictionary,
-            height=35,
-            fg_color=("#ef4444", "#dc2626"),
-            hover_color=("#dc2626", "#b91c1c")
+            variant="danger",
+            icon=clear_icon,
+            height=38
         )
-        clear_btn.pack(side="right")
+        
+        # Create responsive button group for dictionary actions
+        dict_button_group = ResponsiveButtonGroup(
+            action_frame,
+            self.responsive_manager,
+            wrap_threshold=800
+        )
+        
+        dict_button_group.add_button(export_btn, {'side': 'left', 'padx': (0, 10)})
+        dict_button_group.add_button(import_btn, {'side': 'left', 'padx': (0, 10)})
+        dict_button_group.add_button(clear_btn, {'side': 'right', 'padx': 0})
+        
+        dict_button_group.layout()
         
         # Load dictionary entries
         self.refresh_dictionary()
@@ -1699,14 +1903,16 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         self.edit_word_count_label.pack(side="right")
 
-        # Subtitle
+        # Subtitle (responsive wrapping)
         subtitle = ctk.CTkLabel(
             self.edit_panel,
             text="Edit and refine your transcriptions with undo/redo and find/replace support",
             font=ctk.CTkFont(size=14),
-            text_color="#b0b0b0"
+            text_color="#b0b0b0",
+            wraplength=700
         )
         subtitle.pack(padx=20, pady=(0, 20))
+        make_label_text_responsive(subtitle, self.responsive_manager, base_wraplength=700, min_wraplength=400)
 
         # Toolbar
         toolbar_frame = ctk.CTkFrame(self.edit_panel)
@@ -1849,111 +2055,196 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         self.replace_all_button.pack(side="left", padx=5)
 
-        # Smart Suggestions section
-        suggestions_frame = ctk.CTkFrame(self.edit_panel)
-        suggestions_frame.pack(fill="x", padx=20, pady=(0, 10))
+        # AI Prompts section
+        prompts_frame = ctk.CTkFrame(self.edit_panel)
+        prompts_frame.pack(fill="x", padx=20, pady=(0, 10))
 
-        suggestions_header = ctk.CTkLabel(
-            suggestions_frame,
-            text="Smart Suggestions 🎯",
+        prompts_header = ctk.CTkLabel(
+            prompts_frame,
+            text="✨ AI Prompts",
             font=ctk.CTkFont(size=14, weight="bold")
         )
-        suggestions_header.pack(padx=15, pady=(15, 10), anchor="w")
+        prompts_header.pack(padx=15, pady=(15, 10), anchor="w")
 
-        # Suggestions controls row
-        suggestions_row = ctk.CTkFrame(suggestions_frame, fg_color="transparent")
-        suggestions_row.pack(fill="x", padx=15, pady=(0, 15))
-
-        # Enable/Disable toggle
-        self.suggestions_toggle = ctk.CTkSwitch(
-            suggestions_row,
-            text="Enable AI Suggestions",
-            command=self.toggle_smart_suggestions,
-            font=ctk.CTkFont(size=12)
+        # Info label
+        info_label = ctk.CTkLabel(
+            prompts_frame,
+            text="Apply AI transformations to your text with custom prompts",
+            font=ctk.CTkFont(size=11),
+            text_color="#888"
         )
-        self.suggestions_toggle.pack(side="left", padx=5)
+        info_label.pack(padx=15, pady=(0, 10), anchor="w")
 
-        # Confidence threshold slider
-        threshold_frame = ctk.CTkFrame(suggestions_row, fg_color="transparent")
-        threshold_frame.pack(side="left", padx=20)
+        # Prompts controls row 1 - Dropdown
+        prompts_row1 = ctk.CTkFrame(prompts_frame, fg_color="transparent")
+        prompts_row1.pack(fill="x", padx=15, pady=(0, 10))
+
+        # Prompt selection dropdown
+        ctk.CTkLabel(
+            prompts_row1,
+            text="Select Prompt:",
+            font=ctk.CTkFont(size=12),
+            width=100
+        ).pack(side="left", padx=(0, 10))
+
+        # Define prompt templates
+        self.prompt_templates = {
+            "Fix Grammar & Punctuation": "Fix all grammar, punctuation, and spelling errors in the following text. Keep the meaning and tone exactly the same.",
+            "Make More Formal": "Rewrite the following text in a more formal, professional tone suitable for business communication.",
+            "Make More Casual": "Rewrite the following text in a more casual, conversational tone.",
+            "Simplify Language": "Simplify the following text to make it easier to understand. Use simpler words and shorter sentences.",
+            "Expand & Add Detail": "Expand the following text by adding more detail, examples, and explanations.",
+            "Summarize (Brief)": "Create a brief summary of the following text in 2-3 sentences.",
+            "Summarize (Detailed)": "Create a detailed summary of the following text, covering all main points.",
+            "Extract Key Points": "Extract the key points from the following text as a bullet list.",
+            "Translate to Spanish": "Translate the following text to Spanish.",
+            "Translate to French": "Translate the following text to French.",
+            "Translate to German": "Translate the following text to German.",
+            "Custom": ""
+        }
+
+        self.ai_prompt_combo = ctk.CTkComboBox(
+            prompts_row1,
+            values=list(self.prompt_templates.keys()),
+            width=250,
+            font=ctk.CTkFont(size=12),
+            command=self.on_prompt_template_change
+        )
+        self.ai_prompt_combo.set("Fix Grammar & Punctuation")
+        self.ai_prompt_combo.pack(side="left", padx=5)
+
+        # Prompts controls row 2 - Text field and Apply button
+        prompts_row2 = ctk.CTkFrame(prompts_frame, fg_color="transparent")
+        prompts_row2.pack(fill="x", padx=15, pady=(0, 10))
 
         ctk.CTkLabel(
-            threshold_frame,
-            text="Confidence Threshold:",
-            font=ctk.CTkFont(size=12)
-        ).pack(side="left", padx=5)
-
-        self.threshold_slider = ctk.CTkSlider(
-            threshold_frame,
-            from_=0.5,
-            to=0.95,
-            number_of_steps=9,
-            command=self.update_confidence_threshold,
-            width=150
-        )
-        self.threshold_slider.set(0.7)
-        self.threshold_slider.pack(side="left", padx=5)
-
-        self.threshold_label = ctk.CTkLabel(
-            threshold_frame,
-            text="70%",
+            prompts_row2,
+            text="Prompt Text:",
             font=ctk.CTkFont(size=12),
-            width=40
-        )
-        self.threshold_label.pack(side="left", padx=5)
+            width=100
+        ).pack(side="left", padx=(0, 10))
 
-        # Suggestions stats
-        self.suggestions_stats_label = ctk.CTkLabel(
-            suggestions_row,
-            text="No confidence data loaded",
+        # Prompt text entry
+        self.ai_prompt_text = ctk.CTkEntry(
+            prompts_row2,
+            placeholder_text="Enter custom prompt or select from dropdown...",
             font=ctk.CTkFont(size=12),
-            text_color="#b0b0b0"
+            height=32
         )
-        self.suggestions_stats_label.pack(side="right", padx=10)
+        self.ai_prompt_text.pack(side="left", fill="x", expand=True, padx=5)
+        
+        # Set initial prompt text
+        self.ai_prompt_text.insert(0, self.prompt_templates["Fix Grammar & Punctuation"])
 
-        # Action buttons
-        action_frame = ctk.CTkFrame(self.edit_panel, fg_color="transparent")
-        action_frame.pack(fill="x", padx=20, pady=(0, 20))
-
-        self.editor_copy_button = ctk.CTkButton(
-            action_frame,
-            text="📋 Copy",
-            command=self.copy_editor_content,
-            width=120,
-            font=ctk.CTkFont(size=13)
-        )
-        self.editor_copy_button.pack(side="left", padx=5)
-
-        self.editor_save_button = ctk.CTkButton(
-            action_frame,
-            text="💾 Save to History",
-            command=self.save_editor_to_history,
-            width=140,
-            font=ctk.CTkFont(size=13),
+        # Apply button
+        self.apply_prompt_button = ctk.CTkButton(
+            prompts_row2,
+            text="Apply",
+            command=self.apply_ai_prompt,
+            width=100,
+            height=32,
+            font=ctk.CTkFont(size=12, weight="bold"),
             fg_color=("#8d64ec", "#7e44e1"),
             hover_color=("#7e44e1", "#6f32ce")
         )
-        self.editor_save_button.pack(side="left", padx=5)
+        self.apply_prompt_button.pack(side="left", padx=5)
 
-        self.editor_export_button = ctk.CTkButton(
-            action_frame,
-            text="📤 Export",
-            command=self.export_editor_content,
-            width=120,
-            font=ctk.CTkFont(size=13)
+        # Status label row
+        prompts_row3 = ctk.CTkFrame(prompts_frame, fg_color="transparent")
+        prompts_row3.pack(fill="x", padx=15, pady=(0, 15))
+
+        self.prompt_status_label = ctk.CTkLabel(
+            prompts_row3,
+            text="",
+            font=ctk.CTkFont(size=11),
+            text_color="#888"
         )
-        self.editor_export_button.pack(side="left", padx=5)
+        self.prompt_status_label.pack(side="left", padx=(110, 0))
 
+        # Action buttons (responsive)
+        action_frame = ctk.CTkFrame(self.edit_panel, fg_color="transparent")
+        action_frame.pack(fill="x", padx=20, pady=(0, 20))
+
+        # Copy button
+        copy_container = ctk.CTkFrame(action_frame, fg_color="transparent")
+        copy_container.pack(side="left", padx=3)
+        
+        self.editor_copy_button = ctk.CTkButton(
+            copy_container,
+            text="📋",
+            command=self.copy_editor_content,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18)
+        )
+        self.editor_copy_button.pack()
+        ctk.CTkLabel(copy_container, text="Copy", font=ctk.CTkFont(size=9), text_color="#888").pack()
+
+        # Save button
+        save_container = ctk.CTkFrame(action_frame, fg_color="transparent")
+        save_container.pack(side="left", padx=3)
+        
+        self.editor_save_button = ctk.CTkButton(
+            save_container,
+            text="💾",
+            command=self.save_editor_to_history,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
+            fg_color=("#8d64ec", "#7e44e1"),
+            hover_color=("#7e44e1", "#6f32ce")
+        )
+        self.editor_save_button.pack()
+        ctk.CTkLabel(save_container, text="Save", font=ctk.CTkFont(size=9), text_color="#888").pack()
+
+        # Export button
+        export_container = ctk.CTkFrame(action_frame, fg_color="transparent")
+        export_container.pack(side="left", padx=3)
+        
+        self.editor_export_button = ctk.CTkButton(
+            export_container,
+            text="📤",
+            command=self.export_editor_content,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18)
+        )
+        self.editor_export_button.pack()
+        ctk.CTkLabel(export_container, text="Export", font=ctk.CTkFont(size=9), text_color="#888").pack()
+
+        # Clear button
+        clear_container = ctk.CTkFrame(action_frame, fg_color="transparent")
+        clear_container.pack(side="left", padx=3)
+        
         self.editor_clear_button = ctk.CTkButton(
-            action_frame,
-            text="🗑️ Clear",
+            clear_container,
+            text="🗑️",
             command=self.clear_editor,
-            width=100,
-            font=ctk.CTkFont(size=13),
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
             fg_color="gray",
             hover_color="darkgray"
         )
-        self.editor_clear_button.pack(side="left", padx=5)
+        self.editor_clear_button.pack()
+        ctk.CTkLabel(clear_container, text="Clear", font=ctk.CTkFont(size=9), text_color="#888").pack()
+        
+        # Magic Wand button
+        magic_container = ctk.CTkFrame(action_frame, fg_color="transparent")
+        magic_container.pack(side="left", padx=3)
+        
+        self.editor_magic_wand_button = ctk.CTkButton(
+            magic_container,
+            text="✨",
+            command=self.enhance_editor_with_ai,
+            width=44,
+            height=44,
+            font=ctk.CTkFont(size=18),
+            fg_color=("#8d64ec", "#7e44e1"),
+            hover_color=("#7e44e1", "#6f32ce")
+        )
+        self.editor_magic_wand_button.pack()
+        ctk.CTkLabel(magic_container, text="Enhance", font=ctk.CTkFont(size=9), text_color="#888").pack()
 
         # Initialize find position tracking
         self.find_position = "1.0"
@@ -1986,6 +2277,12 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         except:
             pass  # No more redo operations available
         return "break"  # Prevent default behavior
+    
+    def on_editor_click(self, event):
+        """Handle click events in the editor (for smart suggestions)"""
+        # This is a placeholder for future smart suggestions feature
+        # Currently does nothing but prevents the error
+        pass
 
     def update_editor_word_count(self, event=None):
         """Update the word count label for the editor"""
@@ -2184,8 +2481,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         language = self.settings_manager.get_setting("language", "English")
 
         self.history_manager.add_entry(
-            transcription=content,
-            timestamp=timestamp,
+            text=content,
             duration=0.0,  # No duration for manually edited text
             language=language
         )
@@ -2219,6 +2515,101 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.editor_textbox.delete("1.0", "end")
         self.editor_textbox.insert("1.0", "Start typing or load a transcription from history to edit...")
         self.update_editor_word_count()
+    
+    def enhance_editor_with_ai(self):
+        """Enhance editor text using AI (Magic Wand feature)"""
+        # Get current editor text
+        editor_text = self.editor_textbox.get("1.0", "end-1c").strip()
+        
+        # Check if there's text to enhance
+        if not editor_text or editor_text == "Start typing or load a transcription from history to edit...":
+            self.edit_word_count_label.configure(text="No text to enhance")
+            self.after(2000, self.update_editor_word_count)
+            return
+        
+        # Check if AI provider is configured
+        provider = self.settings_manager.get_setting("ai_provider", "openrouter")
+        api_key = self.ai_provider_manager.get_api_key(provider)
+        
+        if not api_key:
+            provider_name = self.ai_provider_manager.PROVIDERS.get(provider, {}).get('name', provider)
+            self.edit_word_count_label.configure(text=f"No API key for {provider_name}")
+            self.show_error(
+                f"AI Enhancement requires an API key.\n\n"
+                f"Please configure your {provider_name} API key in Settings > AI Enhancement."
+            )
+            self.after(2000, self.update_editor_word_count)
+            return
+        
+        # Store original text for potential undo
+        self.editor_original_text = editor_text
+        
+        # Disable button during processing
+        self.editor_magic_wand_button.configure(state="disabled")
+        
+        # Show processing message
+        self.edit_word_count_label.configure(text="✨ Enhancing with AI...")
+        
+        # Run AI enhancement in background thread
+        threading.Thread(
+            target=self._enhance_editor_with_ai_thread,
+            args=(editor_text, provider),
+            daemon=True
+        ).start()
+    
+    def _enhance_editor_with_ai_thread(self, text: str, provider: str):
+        """Background thread for editor AI enhancement"""
+        try:
+            # Progress callback to update UI
+            def progress_callback(message):
+                self.after(0, lambda: self.edit_word_count_label.configure(text=f"✨ {message}"))
+            
+            # Call AI provider
+            result = self.ai_provider_manager.enhance_text(
+                text,
+                provider,
+                progress_callback=progress_callback
+            )
+            
+            # Update UI on main thread
+            self.after(0, lambda: self._handle_editor_ai_enhancement_result(result))
+            
+        except Exception as e:
+            self.logger.error(f"Editor AI enhancement error: {e}")
+            self.after(0, lambda: self._handle_editor_ai_enhancement_result({
+                'success': False,
+                'error': str(e)
+            }))
+    
+    def _handle_editor_ai_enhancement_result(self, result: dict):
+        """Handle editor AI enhancement result on main thread"""
+        # Re-enable button
+        self.editor_magic_wand_button.configure(state="normal")
+        
+        if result['success']:
+            # Update editor with enhanced text
+            self.editor_textbox.delete("1.0", "end")
+            self.editor_textbox.insert("1.0", result['text'])
+            
+            # Update word count
+            self.update_editor_word_count()
+            
+            # Show success message
+            tokens = result.get('tokens_used', 0)
+            if tokens > 0:
+                self.edit_word_count_label.configure(text=f"✓ Enhanced! ({tokens} tokens)")
+            else:
+                self.edit_word_count_label.configure(text="✓ Enhanced!")
+            
+            self.after(3000, self.update_editor_word_count)
+            self.logger.info(f"Editor AI enhancement completed successfully")
+        else:
+            # Show error
+            error_msg = result.get('error', 'Unknown error')
+            self.edit_word_count_label.configure(text="✗ Enhancement failed")
+            self.show_error(f"AI Enhancement Error:\n\n{error_msg}")
+            self.after(2000, self.update_editor_word_count)
+            self.logger.error(f"Editor AI enhancement failed: {error_msg}")
 
     def load_transcription_to_editor(self):
         """Load a transcription from history into the editor"""
@@ -2311,105 +2702,189 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         close_btn.pack(pady=(0, 20))
 
-    # Smart Suggestions Methods
+    # AI Prompts Methods
+    
+    def on_prompt_template_change(self, value):
+        """Handle prompt template selection change"""
+        # Update the text field with the selected template
+        prompt_text = self.prompt_templates.get(value, "")
+        self.ai_prompt_text.delete(0, "end")
+        if prompt_text:
+            self.ai_prompt_text.insert(0, prompt_text)
 
-    def toggle_smart_suggestions(self):
-        """Toggle smart suggestions on/off"""
-        self.smart_suggestions_enabled = self.suggestions_toggle.get()
-
-        if self.smart_suggestions_enabled:
-            # Highlight low-confidence words
-            self.highlight_low_confidence_words()
-            print("Smart suggestions enabled")
-        else:
-            # Remove all highlights
-            self.editor_textbox.tag_remove("low_confidence", "1.0", "end")
-            # Close suggestion popup if open
-            if self.suggestion_popup:
-                self.suggestion_popup.destroy()
-                self.suggestion_popup = None
-            print("Smart suggestions disabled")
-
-    def update_confidence_threshold(self, value):
-        """Update the confidence threshold from slider"""
-        self.confidence_threshold = float(value)
-        # Update label
-        self.threshold_label.configure(text=f"{int(value * 100)}%")
-
-        # Re-highlight if enabled
-        if self.smart_suggestions_enabled:
-            self.highlight_low_confidence_words()
-
-    def highlight_low_confidence_words(self):
-        """Highlight words with confidence below threshold"""
-        # Remove existing highlights
-        self.editor_textbox.tag_remove("low_confidence", "1.0", "end")
-
-        if not self.word_confidence_data:
+    def apply_ai_prompt(self):
+        """Apply custom AI prompt to editor text"""
+        # Get current editor text
+        editor_text = self.editor_textbox.get("1.0", "end-1c").strip()
+        
+        # Check if there's text to process
+        if not editor_text or editor_text == "Start typing or load a transcription from history to edit...":
+            self.prompt_status_label.configure(text="No text to process", text_color="#ef4444")
+            self.after(3000, lambda: self.prompt_status_label.configure(text=""))
             return
-
-        # Count low-confidence words
-        low_conf_count = 0
-
-        # Highlight low-confidence words
-        for word_data in self.word_confidence_data:
-            if word_data['confidence'] < self.confidence_threshold:
-                low_conf_count += 1
-                # Get the position in the text
-                pos = word_data.get('position', None)
-                if pos:
-                    start_pos, end_pos = pos
-                    self.editor_textbox.tag_add("low_confidence", start_pos, end_pos)
-
-        # Configure the tag appearance
-        self.editor_textbox.tag_config(
-            "low_confidence",
-            background="#ff6b6b",
-            foreground="white",
-            underline=True
-        )
-
-        # Update stats
-        total_words = len(self.word_confidence_data)
-        if total_words > 0:
-            self.suggestions_stats_label.configure(
-                text=f"{low_conf_count}/{total_words} words need review ({int(low_conf_count/total_words*100)}%)"
+        
+        # Check if AI provider is configured
+        provider = self.settings_manager.get_setting("ai_provider", "openrouter")
+        api_key = self.ai_provider_manager.get_api_key(provider)
+        
+        if not api_key:
+            provider_name = self.ai_provider_manager.PROVIDERS.get(provider, {}).get('name', provider)
+            self.prompt_status_label.configure(text=f"No API key for {provider_name}", text_color="#ef4444")
+            self.show_error(
+                f"AI Prompts require an API key.\n\n"
+                f"Please configure your {provider_name} API key in Settings > AI Enhancement."
             )
-        else:
-            self.suggestions_stats_label.configure(text="No confidence data loaded")
-
-    def on_editor_click(self, event):
-        """Handle click on editor to show suggestions for low-confidence words"""
-        if not self.smart_suggestions_enabled:
+            self.after(3000, lambda: self.prompt_status_label.configure(text=""))
             return
-
-        # Get the clicked position
-        index = self.editor_textbox.index(f"@{event.x},{event.y}")
-
-        # Check if clicked on a low-confidence word
-        tags = self.editor_textbox.tag_names(index)
-
-        if "low_confidence" in tags:
-            # Find the word at this position
-            for word_data in self.word_confidence_data:
-                pos = word_data.get('position', None)
-                if pos:
-                    start_pos, end_pos = pos
-                    # Check if click is within this word's range
-                    if self.editor_textbox.compare(index, ">=", start_pos) and \
-                       self.editor_textbox.compare(index, "<=", end_pos):
-                        # Show suggestions for this word
-                        self.show_suggestion_popup(word_data, event)
-                        break
-
-    def show_suggestion_popup(self, word_data, event):
-        """Show a popup with suggestions for a word"""
-        # Close existing popup if any
-        if self.suggestion_popup:
-            self.suggestion_popup.destroy()
-
-        # Get suggestions from correction manager
-        word = word_data['word']
+        
+        # Get custom instruction from text field
+        instruction = self.ai_prompt_text.get().strip()
+        
+        if not instruction:
+            self.prompt_status_label.configure(text="Please enter a prompt", text_color="#ef4444")
+            self.after(3000, lambda: self.prompt_status_label.configure(text=""))
+            return
+        
+        # Store original text for potential undo
+        self.editor_original_text = editor_text
+        
+        # Disable button during processing
+        self.apply_prompt_button.configure(state="disabled")
+        
+        # Show processing message
+        self.prompt_status_label.configure(text="Processing...", text_color="#a78bfa")
+        
+        # Run AI prompt in background thread
+        threading.Thread(
+            target=self._apply_ai_prompt_thread,
+            args=(editor_text, provider, instruction),
+            daemon=True
+        ).start()
+    
+    def _apply_ai_prompt_thread(self, text: str, provider: str, instruction: str):
+        """Background thread for AI prompt processing"""
+        try:
+            # Create custom prompt
+            custom_prompt = f"{instruction}\n\nText to process:\n{text}"
+            
+            # Use AI provider with custom instruction
+            result = self.ai_provider_manager.enhance_text(
+                custom_prompt,
+                provider,
+                progress_callback=lambda msg: self.after(0, lambda: self.prompt_status_label.configure(text=msg, text_color="#a78bfa"))
+            )
+            
+            # Update UI on main thread
+            self.after(0, lambda: self._handle_ai_prompt_result(result))
+            
+        except Exception as e:
+            self.logger.error(f"AI prompt error: {e}")
+            self.after(0, lambda: self._handle_ai_prompt_result({
+                'success': False,
+                'error': str(e)
+            }))
+    
+    def _handle_ai_prompt_result(self, result: dict):
+        """Handle AI prompt result on main thread"""
+        # Re-enable button
+        self.apply_prompt_button.configure(state="normal")
+        
+        if result['success']:
+            # Update editor with processed text
+            self.editor_textbox.delete("1.0", "end")
+            self.editor_textbox.insert("1.0", result['text'])
+            
+            # Update word count
+            self.update_editor_word_count()
+            
+            # Show success message
+            tokens = result.get('tokens_used', 0)
+            if tokens > 0:
+                self.prompt_status_label.configure(text=f"✓ Done! ({tokens} tokens)", text_color="#4ade80")
+            else:
+                self.prompt_status_label.configure(text="✓ Done!", text_color="#4ade80")
+            
+            self.after(3000, lambda: self.prompt_status_label.configure(text=""))
+            self.logger.info(f"AI prompt completed successfully")
+        else:
+            # Show error
+            error_msg = result.get('error', 'Unknown error')
+            self.prompt_status_label.configure(text="✗ Failed", text_color="#ef4444")
+            self.show_error(f"AI Prompt Error:\n\n{error_msg}")
+            self.after(3000, lambda: self.prompt_status_label.configure(text=""))
+            self.logger.error(f"AI prompt failed: {error_msg}")
+    
+    def show_custom_prompt_dialog(self, text: str, provider: str):
+        """Show dialog for custom AI prompt"""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Custom AI Prompt")
+        dialog.geometry("500x300")
+        dialog.transient(self)
+        dialog.grab_set()
+        
+        # Center dialog
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() // 2) - (500 // 2)
+        y = (dialog.winfo_screenheight() // 2) - (300 // 2)
+        dialog.geometry(f"+{x}+{y}")
+        
+        # Header
+        ctk.CTkLabel(
+            dialog,
+            text="Enter Custom Prompt",
+            font=ctk.CTkFont(size=16, weight="bold")
+        ).pack(padx=20, pady=(20, 10))
+        
+        # Info
+        ctk.CTkLabel(
+            dialog,
+            text="Describe how you want to transform the text:",
+            font=ctk.CTkFont(size=12),
+            text_color="#888"
+        ).pack(padx=20, pady=(0, 10))
+        
+        # Prompt input
+        prompt_textbox = ctk.CTkTextbox(
+            dialog,
+            height=100,
+            font=ctk.CTkFont(size=12)
+        )
+        prompt_textbox.pack(padx=20, pady=10, fill="both", expand=True)
+        prompt_textbox.insert("1.0", "Make this text more...")
+        
+        # Buttons
+        button_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        button_frame.pack(padx=20, pady=20)
+        
+        def apply_custom():
+            instruction = prompt_textbox.get("1.0", "end-1c").strip()
+            if instruction:
+                dialog.destroy()
+                self.editor_original_text = text
+                self.apply_prompt_button.configure(state="disabled")
+                self.prompt_status_label.configure(text="Processing...", text_color="#a78bfa")
+                threading.Thread(
+                    target=self._apply_ai_prompt_thread,
+                    args=(text, provider, instruction),
+                    daemon=True
+                ).start()
+        
+        ctk.CTkButton(
+            button_frame,
+            text="Apply",
+            command=apply_custom,
+            width=100,
+            fg_color=("#8d64ec", "#7e44e1"),
+            hover_color=("#7e44e1", "#6f32ce")
+        ).pack(side="left", padx=5)
+        
+        ctk.CTkButton(
+            button_frame,
+            text="Cancel",
+            command=dialog.destroy,
+            width=100,
+            fg_color="gray"
+        ).pack(side="left", padx=5)
         confidence = word_data['confidence']
         suggestions = self.correction_manager.get_suggestions(word, max_suggestions=5)
 
@@ -2602,6 +3077,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def create_settings_panel(self):
         """Create the settings panel"""
+        from design_system.components import ModernCard, ModernSwitch, ModernComboBox
+        
         self.settings_panel = ctk.CTkFrame(self.main_content)
         
         # Header
@@ -2611,39 +3088,41 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         title_label = ctk.CTkLabel(
             header_frame,
             text="Settings",
-            font=ctk.CTkFont(size=28, weight="bold")
+            font=self.typography_manager.get_font('display')
         )
         title_label.pack(side="left")
         
-        # Subtitle
+        # Subtitle (responsive wrapping)
         subtitle = ctk.CTkLabel(
             self.settings_panel,
             text="Configure your transcription preferences",
-            font=ctk.CTkFont(size=14),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font('body'),
+            text_color="#e0e0e0",
+            wraplength=700
         )
         subtitle.pack(padx=20, pady=(0, 20))
+        make_label_text_responsive(subtitle, self.responsive_manager, base_wraplength=700, min_wraplength=400)
         
         # Scrollable settings area
         settings_scroll = ctk.CTkScrollableFrame(self.settings_panel)
         settings_scroll.pack(fill="both", expand=True, padx=20, pady=(0, 20))
         
         # Transcription Settings
-        trans_section = ctk.CTkFrame(settings_scroll)
-        trans_section.pack(fill="x", pady=10)
+        trans_section = ModernCard(settings_scroll, elevation='medium')
+        trans_section.pack(fill="x", pady=(0, 16))
         
         ctk.CTkLabel(
             trans_section,
             text="Transcription Settings",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=15, pady=(15, 10))
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
         
         # Language selection
         lang_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
-        lang_frame.pack(fill="x", padx=15, pady=10)
+        lang_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(lang_frame, text="Language:", width=150).pack(side="left")
-        self.language_combo = ctk.CTkComboBox(
+        self.language_combo = ModernComboBox(
             lang_frame,
             values=["English", "Spanish", "French", "German", "Italian", 
                    "Portuguese", "Chinese", "Japanese", "Auto-detect"],
@@ -2655,10 +3134,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Model selection
         model_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
-        model_frame.pack(fill="x", padx=15, pady=10)
+        model_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(model_frame, text="Model:", width=150).pack(side="left")
-        self.model_combo = ctk.CTkComboBox(
+        self.model_combo = ModernComboBox(
             model_frame,
             values=["base", "small", "medium", "large"],
             width=200,
@@ -2669,10 +3148,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Auto-save toggle
         autosave_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
-        autosave_frame.pack(fill="x", padx=15, pady=10)
+        autosave_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(autosave_frame, text="Auto-save transcriptions:", width=150).pack(side="left")
-        self.autosave_switch = ctk.CTkSwitch(
+        self.autosave_switch = ModernSwitch(
             autosave_frame,
             text="",
             command=self.on_autosave_change
@@ -2683,10 +3162,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Streaming transcription toggle
         streaming_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
-        streaming_frame.pack(fill="x", padx=15, pady=10)
+        streaming_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(streaming_frame, text="Real-time transcription:", width=150).pack(side="left")
-        self.streaming_switch = ctk.CTkSwitch(
+        self.streaming_switch = ModernSwitch(
             streaming_frame,
             text="Show text as you speak",
             command=self.on_streaming_change
@@ -2697,10 +3176,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # VAD toggle
         vad_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
-        vad_frame.pack(fill="x", padx=15, pady=10)
+        vad_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(vad_frame, text="Voice Activity Detection:", width=150).pack(side="left")
-        self.vad_switch = ctk.CTkSwitch(
+        self.vad_switch = ModernSwitch(
             vad_frame,
             text="Auto-segment by pauses",
             command=self.on_vad_change
@@ -2711,10 +3190,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # VAD sensitivity
         vad_sens_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
-        vad_sens_frame.pack(fill="x", padx=15, pady=10)
+        vad_sens_frame.pack(fill="x", padx=20, pady=(12, 20))
         
         ctk.CTkLabel(vad_sens_frame, text="VAD Sensitivity:", width=150).pack(side="left")
-        self.vad_sensitivity_combo = ctk.CTkComboBox(
+        self.vad_sensitivity_combo = ModernComboBox(
             vad_sens_frame,
             values=["Low", "Medium", "High"],
             width=200,
@@ -2724,21 +3203,21 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.vad_sensitivity_combo.pack(side="left", padx=10)
         
         # Speaker Diarization Settings
-        speaker_section = ctk.CTkFrame(settings_scroll)
-        speaker_section.pack(fill="x", pady=10)
+        speaker_section = ModernCard(settings_scroll, elevation='medium')
+        speaker_section.pack(fill="x", pady=(0, 16))
         
         ctk.CTkLabel(
             speaker_section,
             text="Speaker Diarization",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=15, pady=(15, 10))
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
         
         # Enable speaker diarization
         diarization_frame = ctk.CTkFrame(speaker_section, fg_color="transparent")
-        diarization_frame.pack(fill="x", padx=15, pady=10)
+        diarization_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(diarization_frame, text="Enable Speaker Detection:", width=150).pack(side="left")
-        self.diarization_switch = ctk.CTkSwitch(
+        self.diarization_switch = ModernSwitch(
             diarization_frame,
             text="Identify multiple speakers",
             command=self.on_diarization_change
@@ -2749,10 +3228,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Number of speakers
         num_speakers_frame = ctk.CTkFrame(speaker_section, fg_color="transparent")
-        num_speakers_frame.pack(fill="x", padx=15, pady=10)
+        num_speakers_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(num_speakers_frame, text="Number of Speakers:", width=150).pack(side="left")
-        self.num_speakers_combo = ctk.CTkComboBox(
+        self.num_speakers_combo = ModernComboBox(
             num_speakers_frame,
             values=["Auto-detect", "2", "3", "4", "5", "6"],
             width=200,
@@ -2764,7 +3243,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Speaker names button
         speaker_names_frame = ctk.CTkFrame(speaker_section, fg_color="transparent")
-        speaker_names_frame.pack(fill="x", padx=15, pady=10)
+        speaker_names_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(speaker_names_frame, text="Speaker Names:", width=150).pack(side="left")
         self.speaker_names_button = ctk.CTkButton(
@@ -2777,10 +3256,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Color-coded display toggle
         color_coded_frame = ctk.CTkFrame(speaker_section, fg_color="transparent")
-        color_coded_frame.pack(fill="x", padx=15, pady=10)
+        color_coded_frame.pack(fill="x", padx=20, pady=(12, 20))
         
         ctk.CTkLabel(color_coded_frame, text="Color-coded Display:", width=150).pack(side="left")
-        self.color_coded_switch = ctk.CTkSwitch(
+        self.color_coded_switch = ModernSwitch(
             color_coded_frame,
             text="Show speakers in different colors",
             command=self.on_color_coded_change
@@ -2790,18 +3269,18 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.color_coded_switch.pack(side="left", padx=10)
         
         # Audio Settings
-        audio_section = ctk.CTkFrame(settings_scroll)
-        audio_section.pack(fill="x", pady=10)
+        audio_section = ModernCard(settings_scroll, elevation='medium')
+        audio_section.pack(fill="x", pady=(0, 16))
         
         ctk.CTkLabel(
             audio_section,
             text="Audio Settings",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=15, pady=(15, 10))
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
         
         # Audio device selection
         device_frame = ctk.CTkFrame(audio_section, fg_color="transparent")
-        device_frame.pack(fill="x", padx=15, pady=10)
+        device_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(device_frame, text="Input Device:", width=150).pack(side="left")
         
@@ -2809,7 +3288,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         devices = self.audio_recorder.get_input_devices()
         device_names = [d['name'] for d in devices]
         
-        self.device_combo = ctk.CTkComboBox(
+        self.device_combo = ModernComboBox(
             device_frame,
             values=device_names if device_names else ["Default"],
             width=300,
@@ -2824,10 +3303,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Sample rate
         samplerate_frame = ctk.CTkFrame(audio_section, fg_color="transparent")
-        samplerate_frame.pack(fill="x", padx=15, pady=10)
+        samplerate_frame.pack(fill="x", padx=20, pady=(12, 20))
         
         ctk.CTkLabel(samplerate_frame, text="Sample Rate:", width=150).pack(side="left")
-        self.samplerate_combo = ctk.CTkComboBox(
+        self.samplerate_combo = ModernComboBox(
             samplerate_frame,
             values=["16000 Hz", "22050 Hz", "44100 Hz", "48000 Hz"],
             width=200,
@@ -2838,21 +3317,21 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.samplerate_combo.pack(side="left", padx=10)
         
         # Export Settings
-        export_section = ctk.CTkFrame(settings_scroll)
-        export_section.pack(fill="x", pady=10)
+        export_section = ModernCard(settings_scroll, elevation='medium')
+        export_section.pack(fill="x", pady=(0, 16))
         
         ctk.CTkLabel(
             export_section,
             text="Export Settings",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=15, pady=(15, 10))
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
         
         # Default export format
         format_frame = ctk.CTkFrame(export_section, fg_color="transparent")
-        format_frame.pack(fill="x", padx=15, pady=10)
+        format_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(format_frame, text="Default Format:", width=150).pack(side="left")
-        self.format_combo = ctk.CTkComboBox(
+        self.format_combo = ModernComboBox(
             format_frame,
             values=["Text (.txt)", "Markdown (.md)", "JSON (.json)", "Word (.docx)", "PDF (.pdf)", "SRT Subtitle (.srt)", "VTT Subtitle (.vtt)"],
             width=200,
@@ -2863,10 +3342,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Include timestamps
         timestamp_frame = ctk.CTkFrame(export_section, fg_color="transparent")
-        timestamp_frame.pack(fill="x", padx=15, pady=10)
+        timestamp_frame.pack(fill="x", padx=20, pady=(12, 20))
         
         ctk.CTkLabel(timestamp_frame, text="Include timestamps:", width=150).pack(side="left")
-        self.timestamp_switch = ctk.CTkSwitch(
+        self.timestamp_switch = ModernSwitch(
             timestamp_frame,
             text="",
             command=self.on_timestamp_change
@@ -2876,21 +3355,21 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.timestamp_switch.pack(side="left", padx=10)
 
         # Hotkey & Recording Settings
-        hotkey_section = ctk.CTkFrame(settings_scroll)
-        hotkey_section.pack(fill="x", pady=10)
+        hotkey_section = ModernCard(settings_scroll, elevation='medium')
+        hotkey_section.pack(fill="x", pady=(0, 16))
 
         ctk.CTkLabel(
             hotkey_section,
             text="Hotkeys & Recording",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=15, pady=(15, 10))
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
 
         # Recording mode selection
         recording_mode_frame = ctk.CTkFrame(hotkey_section, fg_color="transparent")
-        recording_mode_frame.pack(fill="x", padx=15, pady=10)
+        recording_mode_frame.pack(fill="x", padx=20, pady=12)
 
         ctk.CTkLabel(recording_mode_frame, text="Recording Mode:", width=150).pack(side="left")
-        self.recording_mode_combo = ctk.CTkComboBox(
+        self.recording_mode_combo = ModernComboBox(
             recording_mode_frame,
             values=["Toggle (Press once to start/stop)", "Hold (Hold key to record)"],
             width=300,
@@ -2903,10 +3382,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
         # Global hotkey enable/disable
         global_hotkey_toggle_frame = ctk.CTkFrame(hotkey_section, fg_color="transparent")
-        global_hotkey_toggle_frame.pack(fill="x", padx=15, pady=10)
+        global_hotkey_toggle_frame.pack(fill="x", padx=20, pady=12)
 
         ctk.CTkLabel(global_hotkey_toggle_frame, text="Global Hotkey:", width=150).pack(side="left")
-        self.global_hotkey_switch = ctk.CTkSwitch(
+        self.global_hotkey_switch = ModernSwitch(
             global_hotkey_toggle_frame,
             text="Enable background recording (Ctrl+Shift+R)",
             command=self.on_global_hotkey_toggle
@@ -2919,79 +3398,153 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         hotkey_info = ctk.CTkLabel(
             hotkey_section,
             text="💡 Recording mode applies to both global (Ctrl+Shift+R) and local (Ctrl+Space) hotkeys",
-            font=ctk.CTkFont(size=11),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0"
         )
-        hotkey_info.pack(anchor="w", padx=15, pady=(5, 15))
+        hotkey_info.pack(anchor="w", padx=20, pady=(5, 20))
 
         # Appearance Settings
-        appearance_section = ctk.CTkFrame(settings_scroll)
-        appearance_section.pack(fill="x", pady=10)
+        appearance_section = ModernCard(settings_scroll, elevation='medium')
+        appearance_section.pack(fill="x", pady=(0, 16))
         
         ctk.CTkLabel(
             appearance_section,
             text="Appearance",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=15, pady=(15, 10))
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
         
-        # Theme mode selection
+        # Theme mode selection (Dark mode only for better experience)
         theme_frame = ctk.CTkFrame(appearance_section, fg_color="transparent")
-        theme_frame.pack(fill="x", padx=15, pady=10)
+        theme_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(theme_frame, text="Theme Mode:", width=150).pack(side="left")
-        self.theme_combo = ctk.CTkComboBox(
-            theme_frame,
-            values=["Dark", "Light", "System"],
-            width=200,
-            command=self.on_theme_change
-        )
-        current_theme = self.settings_manager.get_setting("appearance_mode", "dark")
-        self.theme_combo.set(current_theme.capitalize())
-        self.theme_combo.pack(side="left", padx=10)
+        ctk.CTkLabel(
+            theme_frame, 
+            text="Dark (Light mode disabled for better experience)",
+            text_color=self.theme_manager.get_color('text_secondary')
+        ).pack(side="left", padx=10)
         
-        # Color scheme selection
-        color_scheme_frame = ctk.CTkFrame(appearance_section, fg_color="transparent")
-        color_scheme_frame.pack(fill="x", padx=15, pady=10)
+        # Force dark mode
+        self.settings_manager.set_setting("appearance_mode", "dark")
+        ctk.set_appearance_mode("dark")
         
-        ctk.CTkLabel(color_scheme_frame, text="Color Scheme:", width=150).pack(side="left")
-        self.color_scheme_combo = ctk.CTkComboBox(
-            color_scheme_frame,
-            values=["Purple (Default)", "Ocean Blue", "Forest Green", "Dark Blue"],
-            width=200,
-            command=self.on_color_scheme_change
+        # Color scheme selection with visual preview
+        color_scheme_label = ctk.CTkLabel(
+            appearance_section,
+            text="Color Scheme:",
+            font=self.typography_manager.get_font('body-medium')
         )
+        color_scheme_label.pack(anchor="w", padx=20, pady=(12, 8))
+        
+        # Theme cards container
+        theme_cards_frame = ctk.CTkFrame(appearance_section, fg_color="transparent")
+        theme_cards_frame.pack(fill="x", padx=20, pady=(0, 12))
+        
+        # Define theme options with colors
+        theme_options = [
+            ("purple", "Purple", "#a78bfa"),
+            ("blue", "Ocean Blue", "#3b82f6"),
+            ("green", "Forest Green", "#10b981"),
+            ("dark-blue", "Dark Blue", "#1e40af")
+        ]
+        
         current_scheme = self.settings_manager.get_setting("color_scheme", "purple")
-        scheme_names = {
-            "purple": "Purple (Default)",
-            "blue": "Ocean Blue",
-            "green": "Forest Green",
-            "dark-blue": "Dark Blue"
-        }
-        self.color_scheme_combo.set(scheme_names.get(current_scheme, "Purple (Default)"))
-        self.color_scheme_combo.pack(side="left", padx=10)
+        self.theme_card_buttons = {}
+        
+        for scheme_id, scheme_name, accent_color in theme_options:
+            # Create theme card
+            theme_card = ctk.CTkFrame(
+                theme_cards_frame,
+                fg_color=("gray85", "gray20"),
+                corner_radius=10,
+                border_width=2 if scheme_id == current_scheme else 0,
+                border_color=accent_color if scheme_id == current_scheme else ("gray85", "gray20")
+            )
+            theme_card.pack(side="left", padx=(0, 12), pady=4)
+            
+            # Make card clickable
+            theme_button = ctk.CTkButton(
+                theme_card,
+                text="",
+                fg_color="transparent",
+                hover_color=("gray75", "gray25"),
+                width=120,
+                height=80,
+                command=lambda s=scheme_id: self.on_visual_theme_select(s)
+            )
+            theme_button.pack(fill="both", expand=True, padx=2, pady=2)
+            
+            # Color swatch
+            color_swatch = ctk.CTkFrame(
+                theme_button,
+                fg_color=accent_color,
+                corner_radius=6,
+                width=40,
+                height=40
+            )
+            color_swatch.place(relx=0.5, rely=0.35, anchor="center")
+            
+            # Theme name
+            name_label = ctk.CTkLabel(
+                theme_button,
+                text=scheme_name,
+                font=self.typography_manager.get_font('caption')
+            )
+            name_label.place(relx=0.5, rely=0.75, anchor="center")
+            
+            # Store reference
+            self.theme_card_buttons[scheme_id] = (theme_card, accent_color)
         
         # Theme info label
         theme_info = ctk.CTkLabel(
             appearance_section,
             text="💡 Restart required for color scheme changes to fully apply",
-            font=ctk.CTkFont(size=11),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0"
         )
-        theme_info.pack(anchor="w", padx=15, pady=(5, 15))
+        theme_info.pack(anchor="w", padx=20, pady=(5, 12))
+        
+        # Modern UI toggle
+        modern_ui_frame = ctk.CTkFrame(appearance_section, fg_color="transparent")
+        modern_ui_frame.pack(fill="x", padx=20, pady=12)
+        
+        ctk.CTkLabel(modern_ui_frame, text="Modern UI:", width=150).pack(side="left")
+        self.modern_ui_switch = ModernSwitch(
+            modern_ui_frame,
+            text="Enable modern glassmorphic design",
+            command=self.on_modern_ui_change
+        )
+        if self.theme_manager.is_modern_ui_enabled():
+            self.modern_ui_switch.select()
+        self.modern_ui_switch.pack(side="left", padx=10)
+        
+        # High contrast mode toggle
+        high_contrast_frame = ctk.CTkFrame(appearance_section, fg_color="transparent")
+        high_contrast_frame.pack(fill="x", padx=20, pady=(12, 20))
+        
+        ctk.CTkLabel(high_contrast_frame, text="High Contrast:", width=150).pack(side="left")
+        self.high_contrast_switch = ModernSwitch(
+            high_contrast_frame,
+            text="Reduce transparency for better readability",
+            command=self.on_high_contrast_change
+        )
+        if self.theme_manager.is_high_contrast_mode():
+            self.high_contrast_switch.select()
+        self.high_contrast_switch.pack(side="left", padx=10)
         
         # System Settings
-        system_section = ctk.CTkFrame(settings_scroll)
-        system_section.pack(fill="x", pady=10)
+        system_section = ModernCard(settings_scroll, elevation='medium')
+        system_section.pack(fill="x", pady=(0, 16))
         
         ctk.CTkLabel(
             system_section,
             text="System",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=15, pady=(15, 10))
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
         
         # Log viewer button
         log_viewer_frame = ctk.CTkFrame(system_section, fg_color="transparent")
-        log_viewer_frame.pack(fill="x", padx=15, pady=10)
+        log_viewer_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(log_viewer_frame, text="Application Logs:", width=150).pack(side="left")
         self.log_viewer_button = ctk.CTkButton(
@@ -3004,10 +3557,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Log level selection
         log_level_frame = ctk.CTkFrame(system_section, fg_color="transparent")
-        log_level_frame.pack(fill="x", padx=15, pady=10)
+        log_level_frame.pack(fill="x", padx=20, pady=12)
         
         ctk.CTkLabel(log_level_frame, text="Log Level:", width=150).pack(side="left")
-        self.log_level_combo = ctk.CTkComboBox(
+        self.log_level_combo = ModernComboBox(
             log_level_frame,
             values=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
             width=200,
@@ -3020,10 +3573,209 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         log_info = ctk.CTkLabel(
             system_section,
             text="💡 Logs help troubleshoot issues. Use DEBUG for detailed information.",
-            font=ctk.CTkFont(size=11),
-            text_color="#b0b0b0"
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0"
         )
-        log_info.pack(anchor="w", padx=15, pady=(5, 15))
+        log_info.pack(anchor="w", padx=20, pady=(5, 20))
+        
+        # AI Enhancement Settings
+        ai_section = ModernCard(settings_scroll, elevation='medium')
+        ai_section.pack(fill="x", pady=(0, 16))
+        
+        ctk.CTkLabel(
+            ai_section,
+            text="✨ AI Enhancement (Magic Wand)",
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
+        
+        # AI Provider selection
+        provider_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        provider_frame.pack(fill="x", padx=20, pady=12)
+        
+        ctk.CTkLabel(provider_frame, text="AI Provider:", width=150).pack(side="left")
+        self.ai_provider_combo = ModernComboBox(
+            provider_frame,
+            values=["openrouter", "openai", "anthropic", "google", "lmstudio"],
+            width=200,
+            command=self.on_ai_provider_change
+        )
+        self.ai_provider_combo.set(self.settings_manager.get_setting("ai_provider", "openrouter"))
+        self.ai_provider_combo.pack(side="left", padx=10)
+        
+        # AI Model selection (dynamically populated based on provider)
+        model_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        model_frame.pack(fill="x", padx=20, pady=12)
+        
+        ctk.CTkLabel(model_frame, text="Model:", width=150).pack(side="left")
+        self.ai_model_combo = ModernComboBox(
+            model_frame,
+            values=["Loading..."],
+            width=350,
+            command=self.on_ai_model_change
+        )
+        self.ai_model_combo.pack(side="left", padx=10)
+        
+        # Populate model dropdown based on current provider
+        self.update_ai_model_dropdown()
+        
+        # Info label
+        ai_info = ctk.CTkLabel(
+            ai_section,
+            text="💡 Configure API keys below to enable AI-powered grammar and writing enhancement.",
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0",
+            wraplength=600
+        )
+        ai_info.pack(anchor="w", padx=20, pady=(0, 12))
+        
+        # OpenRouter settings
+        openrouter_label = ctk.CTkLabel(
+            ai_section,
+            text="OpenRouter (Multi-model cloud API)",
+            font=self.typography_manager.get_font('body-medium')
+        )
+        openrouter_label.pack(anchor="w", padx=20, pady=(12, 8))
+        
+        openrouter_key_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        openrouter_key_frame.pack(fill="x", padx=20, pady=8)
+        
+        ctk.CTkLabel(openrouter_key_frame, text="API Key:", width=150).pack(side="left")
+        self.openrouter_key_entry = ctk.CTkEntry(
+            openrouter_key_frame,
+            width=300,
+            placeholder_text="sk-or-...",
+            show="*"
+        )
+        self.openrouter_key_entry.insert(0, self.settings_manager.get_setting("ai_openrouter_api_key", ""))
+        self.openrouter_key_entry.pack(side="left", padx=10)
+        
+        ctk.CTkButton(
+            openrouter_key_frame,
+            text="Save",
+            width=80,
+            command=lambda: self.save_ai_key("openrouter", self.openrouter_key_entry.get())
+        ).pack(side="left", padx=5)
+        
+        # OpenAI settings
+        openai_label = ctk.CTkLabel(
+            ai_section,
+            text="OpenAI (GPT-3.5, GPT-4)",
+            font=self.typography_manager.get_font('body-medium')
+        )
+        openai_label.pack(anchor="w", padx=20, pady=(12, 8))
+        
+        openai_key_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        openai_key_frame.pack(fill="x", padx=20, pady=8)
+        
+        ctk.CTkLabel(openai_key_frame, text="API Key:", width=150).pack(side="left")
+        self.openai_key_entry = ctk.CTkEntry(
+            openai_key_frame,
+            width=300,
+            placeholder_text="sk-...",
+            show="*"
+        )
+        self.openai_key_entry.insert(0, self.settings_manager.get_setting("ai_openai_api_key", ""))
+        self.openai_key_entry.pack(side="left", padx=10)
+        
+        ctk.CTkButton(
+            openai_key_frame,
+            text="Save",
+            width=80,
+            command=lambda: self.save_ai_key("openai", self.openai_key_entry.get())
+        ).pack(side="left", padx=5)
+        
+        # Anthropic settings
+        anthropic_label = ctk.CTkLabel(
+            ai_section,
+            text="Anthropic (Claude)",
+            font=self.typography_manager.get_font('body-medium')
+        )
+        anthropic_label.pack(anchor="w", padx=20, pady=(12, 8))
+        
+        anthropic_key_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        anthropic_key_frame.pack(fill="x", padx=20, pady=8)
+        
+        ctk.CTkLabel(anthropic_key_frame, text="API Key:", width=150).pack(side="left")
+        self.anthropic_key_entry = ctk.CTkEntry(
+            anthropic_key_frame,
+            width=300,
+            placeholder_text="sk-ant-...",
+            show="*"
+        )
+        self.anthropic_key_entry.insert(0, self.settings_manager.get_setting("ai_anthropic_api_key", ""))
+        self.anthropic_key_entry.pack(side="left", padx=10)
+        
+        ctk.CTkButton(
+            anthropic_key_frame,
+            text="Save",
+            width=80,
+            command=lambda: self.save_ai_key("anthropic", self.anthropic_key_entry.get())
+        ).pack(side="left", padx=5)
+        
+        # Google Gemini settings
+        google_label = ctk.CTkLabel(
+            ai_section,
+            text="Google Gemini",
+            font=self.typography_manager.get_font('body-medium')
+        )
+        google_label.pack(anchor="w", padx=20, pady=(12, 8))
+        
+        google_key_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        google_key_frame.pack(fill="x", padx=20, pady=8)
+        
+        ctk.CTkLabel(google_key_frame, text="API Key:", width=150).pack(side="left")
+        self.google_key_entry = ctk.CTkEntry(
+            google_key_frame,
+            width=300,
+            placeholder_text="AIza..."
+        )
+        self.google_key_entry.insert(0, self.settings_manager.get_setting("ai_google_api_key", ""))
+        self.google_key_entry.pack(side="left", padx=10)
+        
+        ctk.CTkButton(
+            google_key_frame,
+            text="Save",
+            width=80,
+            command=lambda: self.save_ai_key("google", self.google_key_entry.get())
+        ).pack(side="left", padx=5)
+        
+        # LM Studio settings
+        lmstudio_label = ctk.CTkLabel(
+            ai_section,
+            text="LM Studio (Local)",
+            font=self.typography_manager.get_font('body-medium')
+        )
+        lmstudio_label.pack(anchor="w", padx=20, pady=(12, 8))
+        
+        lmstudio_endpoint_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        lmstudio_endpoint_frame.pack(fill="x", padx=20, pady=8)
+        
+        ctk.CTkLabel(lmstudio_endpoint_frame, text="Endpoint:", width=150).pack(side="left")
+        self.lmstudio_endpoint_entry = ctk.CTkEntry(
+            lmstudio_endpoint_frame,
+            width=300,
+            placeholder_text="http://localhost:1234/v1/chat/completions"
+        )
+        self.lmstudio_endpoint_entry.insert(0, self.settings_manager.get_setting("ai_lmstudio_endpoint", "http://localhost:1234/v1/chat/completions"))
+        self.lmstudio_endpoint_entry.pack(side="left", padx=10)
+        
+        ctk.CTkButton(
+            lmstudio_endpoint_frame,
+            text="Save",
+            width=80,
+            command=lambda: self.save_lmstudio_endpoint(self.lmstudio_endpoint_entry.get())
+        ).pack(side="left", padx=5)
+        
+        # Privacy note
+        privacy_note = ctk.CTkLabel(
+            ai_section,
+            text="🔒 Privacy: API keys are stored locally. Cloud providers process text on their servers.\nLM Studio runs entirely on your computer for maximum privacy.",
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0",
+            wraplength=600,
+            justify="left"
+        )
+        privacy_note.pack(anchor="w", padx=20, pady=(12, 20))
     
     def create_help_panel(self):
         """Create the help panel with documentation viewer"""
@@ -3159,31 +3911,24 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.settings_panel.pack_forget()
         self.help_panel.pack_forget()
 
-        # Reset button colors
-        for btn in self.nav_buttons.values():
-            btn.configure(fg_color="transparent")
+        # Set active navigation item with animation
+        self.sidebar.set_active(panel_name)
 
-        # Show selected panel and highlight button
+        # Show selected panel
         if panel_name == "record":
             self.record_panel.pack(fill="both", expand=True)
-            self.nav_buttons["record"].configure(fg_color=("#8d64ec", "#7e44e1"))
         elif panel_name == "history":
             self.history_panel.pack(fill="both", expand=True)
-            self.nav_buttons["history"].configure(fg_color=("#8d64ec", "#7e44e1"))
             self.refresh_history()
         elif panel_name == "dictionary":
             self.dictionary_panel.pack(fill="both", expand=True)
-            self.nav_buttons["dictionary"].configure(fg_color=("#8d64ec", "#7e44e1"))
             self.refresh_dictionary()
         elif panel_name == "edit":
             self.edit_panel.pack(fill="both", expand=True)
-            self.nav_buttons["edit"].configure(fg_color=("#8d64ec", "#7e44e1"))
         elif panel_name == "settings":
             self.settings_panel.pack(fill="both", expand=True)
-            self.nav_buttons["settings"].configure(fg_color=("#8d64ec", "#7e44e1"))
         elif panel_name == "help":
             self.help_panel.pack(fill="both", expand=True)
-            self.nav_buttons["help"].configure(fg_color=("#8d64ec", "#7e44e1"))
     
     def on_keyboard_press(self, event):
         """Handle Ctrl+Spacebar press - start recording"""
@@ -3215,27 +3960,22 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             self.stop_recording()
 
     def pulse_recording_button(self, intensity=0):
-        """Create a pulsing glow effect on the recording button"""
+        """Create a pulsing glow effect on the recording button with modern styling"""
         if not self.is_recording:
+            # Reset to default color when not recording
+            self.record_button.configure(fg_color=("#a78bfa", "#8b5cf6"))
             return  # Stop pulsing when not recording
 
-        # Calculate color intensity for pulsing effect (smoother wave)
-        from math import sin
-        pulse = sin(intensity * 0.15) * 0.5 + 0.5  # 0 to 1 smooth wave
-
-        # Interpolate between darker and brighter red
-        dark_red = 0xef  # Base red from #ef4444
-        bright_red = 0xff  # Brighter red
-        current_red = int(dark_red + (bright_red - dark_red) * pulse)
-
-        # Create hex color
-        color = f"#{current_red:02x}4444"
-
-        # Apply color
-        self.record_button.configure(fg_color=color)
-
+        # Use animation manager's pulse effect
+        self.animation_manager.pulse_effect(
+            self.record_button,
+            duration=1000,
+            color_start="#ef4444",
+            color_end="#ff5555"
+        )
+        
         # Continue animation
-        self.after(50, lambda: self.pulse_recording_button(intensity + 1))
+        self.after(1000, lambda: self.pulse_recording_button(intensity + 1))
 
     def start_recording(self):
         """Start audio recording"""
@@ -3262,6 +4002,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.copy_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.clear_button.configure(state="disabled")
+        self.magic_wand_button.configure(state="disabled")
         
         # Start recording in separate thread
         self.audio_recorder.start_recording()
@@ -3362,6 +4103,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 self.copy_button.configure(state="normal")
                 self.export_button.configure(state="normal")
                 self.clear_button.configure(state="normal")
+                self.magic_wand_button.configure(state="normal")
                 
                 # Save to history if auto-save enabled
                 if self.settings_manager.get_setting("autosave", True):
@@ -3418,6 +4160,104 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 self.show_action_feedback("✓ Copied to clipboard!", "#4ade80")
             except Exception as e:
                 self.show_action_feedback(f"✗ Failed to copy: {str(e)}", "#ef4444")
+    
+    def enhance_with_ai(self):
+        """Enhance transcription using AI (Magic Wand feature)"""
+        if not self.current_transcription:
+            self.show_action_feedback("✗ No transcription to enhance", "#ef4444")
+            return
+        
+        # Check if AI provider is configured
+        provider = self.settings_manager.get_setting("ai_provider", "openrouter")
+        api_key = self.ai_provider_manager.get_api_key(provider)
+        
+        if not api_key:
+            provider_name = self.ai_provider_manager.PROVIDERS.get(provider, {}).get('name', provider)
+            self.show_action_feedback(f"✗ No API key configured for {provider_name}", "#ef4444")
+            self.show_error(
+                f"AI Enhancement requires an API key.\n\n"
+                f"Please configure your {provider_name} API key in Settings > AI Enhancement."
+            )
+            return
+        
+        # Store original text for undo
+        self.original_transcription = self.current_transcription
+        
+        # Disable buttons during processing
+        self.magic_wand_button.configure(state="disabled")
+        self.copy_button.configure(state="disabled")
+        self.export_button.configure(state="disabled")
+        self.clear_button.configure(state="disabled")
+        
+        # Show processing message
+        self.show_action_feedback("✨ Enhancing with AI...", "#a78bfa")
+        
+        # Run AI enhancement in background thread
+        threading.Thread(
+            target=self._enhance_with_ai_thread,
+            args=(self.current_transcription, provider),
+            daemon=True
+        ).start()
+    
+    def _enhance_with_ai_thread(self, text: str, provider: str):
+        """Background thread for AI enhancement"""
+        try:
+            # Progress callback to update UI
+            def progress_callback(message):
+                self.after(0, lambda: self.show_action_feedback(f"✨ {message}", "#a78bfa"))
+            
+            # Call AI provider
+            result = self.ai_provider_manager.enhance_text(
+                text,
+                provider,
+                progress_callback=progress_callback
+            )
+            
+            # Update UI on main thread
+            self.after(0, lambda: self._handle_ai_enhancement_result(result))
+            
+        except Exception as e:
+            self.logger.error(f"AI enhancement error: {e}")
+            self.after(0, lambda: self._handle_ai_enhancement_result({
+                'success': False,
+                'error': str(e)
+            }))
+    
+    def _handle_ai_enhancement_result(self, result: dict):
+        """Handle AI enhancement result on main thread"""
+        # Re-enable buttons
+        self.magic_wand_button.configure(state="normal")
+        self.copy_button.configure(state="normal")
+        self.export_button.configure(state="normal")
+        self.clear_button.configure(state="normal")
+        
+        if result['success']:
+            # Update transcription with enhanced text
+            self.current_transcription = result['text']
+            
+            # Update UI
+            self.transcription_text.configure(state="normal")
+            self.transcription_text.delete("1.0", "end")
+            self.transcription_text.insert("1.0", self.current_transcription)
+            self.transcription_text.configure(state="disabled")
+            
+            # Update word count
+            self.update_word_count()
+            
+            # Show success message
+            tokens = result.get('tokens_used', 0)
+            if tokens > 0:
+                self.show_action_feedback(f"✓ Enhanced! ({tokens} tokens used)", "#4ade80")
+            else:
+                self.show_action_feedback("✓ Enhanced successfully!", "#4ade80")
+            
+            self.logger.info(f"AI enhancement completed successfully")
+        else:
+            # Show error
+            error_msg = result.get('error', 'Unknown error')
+            self.show_action_feedback(f"✗ Enhancement failed", "#ef4444")
+            self.show_error(f"AI Enhancement Error:\n\n{error_msg}")
+            self.logger.error(f"AI enhancement failed: {error_msg}")
     
     def export_transcription(self):
         """Export transcription to file"""
@@ -3755,6 +4595,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.copy_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.clear_button.configure(state="disabled")
+        self.magic_wand_button.configure(state="disabled")
 
         self.update_word_count()
         self.show_action_feedback("✓ Transcription cleared", "#fbbf24")
@@ -3771,34 +4612,14 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Get search query and filters
         search_query = self.history_search_entry.get() if hasattr(self, 'history_search_entry') else ""
         language_filter = self.history_language_filter.get() if hasattr(self, 'history_language_filter') else "All Languages"
-        date_from_str = self.history_date_from.get() if hasattr(self, 'history_date_from') else ""
-        date_to_str = self.history_date_to.get() if hasattr(self, 'history_date_to') else ""
         duration_filter = self.history_duration_filter.get() if hasattr(self, 'history_duration_filter') else "All Durations"
         sort_option = self.history_sort_option.get() if hasattr(self, 'history_sort_option') else "Newest First"
         
-        # Parse dates
-        date_from = None
-        date_to = None
-        
-        if date_from_str:
-            try:
-                date_from = datetime.strptime(date_from_str, "%Y-%m-%d")
-            except ValueError:
-                pass  # Invalid date format, ignore
-        
-        if date_to_str:
-            try:
-                date_to = datetime.strptime(date_to_str, "%Y-%m-%d")
-            except ValueError:
-                pass  # Invalid date format, ignore
-        
         # Get filtered entries
-        if search_query or language_filter != "All Languages" or date_from or date_to:
+        if search_query or language_filter != "All Languages":
             entries = self.history_manager.search_entries(
                 query=search_query,
-                language=language_filter if language_filter != "All Languages" else None,
-                date_from=date_from,
-                date_to=date_to
+                language=language_filter if language_filter != "All Languages" else None
             )
         else:
             entries = self.history_manager.get_entries()
@@ -3821,93 +4642,245 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Display entries or empty message
         if not entries:
-            if total_entries == 0:
-                no_history = ctk.CTkLabel(
-                    self.history_scrollable,
-                    text="No transcription history yet.\nStart recording to create your first transcription!",
-                    font=ctk.CTkFont(size=14),
-                    text_color="#b0b0b0"
-                )
-                no_history.pack(pady=50)
-            else:
-                no_results = ctk.CTkLabel(
-                    self.history_scrollable,
-                    text="No results found.\nTry adjusting your search or filters.",
-                    font=ctk.CTkFont(size=14),
-                    text_color="#b0b0b0"
-                )
-                no_results.pack(pady=50)
+            self.create_history_empty_state(total_entries == 0)
         else:
-            for entry in entries:
+            # Limit to first 50 items for performance (lazy loading)
+            max_items = 50
+            displayed_entries = entries[:max_items]
+            
+            for entry in displayed_entries:
                 self.create_history_item(entry)
+            
+            # Show "load more" message if there are more items
+            if len(entries) > max_items:
+                load_more_label = ctk.CTkLabel(
+                    self.history_scrollable,
+                    text=f"Showing {max_items} of {len(entries)} items. Use filters to narrow results.",
+                    text_color=self.theme_manager.get_color('text_secondary'),
+                    font=self.typography_manager.get_font('caption')
+                )
+                load_more_label.pack(pady=20)
+    
+    def create_history_empty_state(self, is_empty_history):
+        """Create modern empty state for history panel"""
+        from design_system.components import ModernCard
+        
+        # Create centered container
+        empty_container = ctk.CTkFrame(self.history_scrollable, fg_color="transparent")
+        empty_container.pack(fill="both", expand=True, pady=80)
+        
+        # Create card for empty state
+        empty_card = ModernCard(
+            empty_container,
+            elevation="low",
+            corner_radius=16
+        )
+        empty_card.pack(padx=40, pady=20)
+        
+        content_frame = ctk.CTkFrame(empty_card, fg_color="transparent")
+        content_frame.pack(padx=40, pady=40)
+        
+        # Icon with vector graphics
+        if is_empty_history:
+            icon_name = "mic"
+            title_text = "No transcription history yet"
+            message_text = "Start recording to create your first transcription!\nYour recordings will appear here."
+        else:
+            icon_name = "search"
+            title_text = "No results found"
+            message_text = "Try adjusting your search or filters.\nClear filters to see all transcriptions."
+        
+        # Get icon from icon manager
+        icon_image = self.icon_manager.get_icon(
+            icon_name, 
+            size=64, 
+            color=self.theme_manager.get_color("text_secondary")
+        )
+        
+        icon_label = ctk.CTkLabel(
+            content_frame,
+            text="",
+            image=icon_image
+        )
+        icon_label.image = icon_image  # Keep reference
+        icon_label.pack(pady=(0, 16))
+        
+        # Title
+        title_label = ctk.CTkLabel(
+            content_frame,
+            text=title_text,
+            font=self.theme_manager.typography.get_font("heading"),
+            text_color=self.theme_manager.get_color("text_primary")
+        )
+        title_label.pack(pady=(0, 8))
+        
+        # Message
+        message_label = ctk.CTkLabel(
+            content_frame,
+            text=message_text,
+            font=self.theme_manager.typography.get_font("body"),
+            text_color=self.theme_manager.get_color("text_secondary"),
+            justify="center"
+        )
+        message_label.pack()
     
     def create_history_item(self, entry):
-        """Create a history item widget"""
-        item_frame = ctk.CTkFrame(self.history_scrollable)
-        item_frame.pack(fill="x", pady=5, padx=5)
+        """Create a history item widget with modern card styling"""
+        from design_system.components import ModernCard, ModernButton
         
-        # Date and time
+        # Create modern card for history item
+        item_card = ModernCard(
+            self.history_scrollable,
+            elevation="low",
+            corner_radius=12
+        )
+        item_card.pack(fill="x", pady=8, padx=5)
+        
+        # Add hover effect
+        def on_enter(e):
+            if hasattr(self, 'theme_manager') and hasattr(self.theme_manager, 'animation_manager'):
+                self.theme_manager.animation_manager.scale_on_hover(item_card, scale_factor=1.02)
+            # Subtle shadow increase
+            current_border = item_card.cget("border_color")
+            item_card.configure(border_color=self.theme_manager.get_color("primary"))
+        
+        def on_leave(e):
+            # Reset border
+            item_card.configure(border_color=self.theme_manager.get_color("surface_hover"))
+        
+        item_card.bind("<Enter>", on_enter)
+        item_card.bind("<Leave>", on_leave)
+        
+        # Content frame inside card
+        content_frame = ctk.CTkFrame(item_card, fg_color="transparent")
+        content_frame.pack(fill="both", expand=True, padx=16, pady=12)
+        
+        # Date and time with modern typography
         date_label = ctk.CTkLabel(
-            item_frame,
+            content_frame,
             text=entry['timestamp'],
-            font=ctk.CTkFont(size=11),
-            text_color="#b0b0b0"
+            font=self.theme_manager.typography.get_font("caption"),
+            text_color=self.theme_manager.get_color("text_secondary")
         )
-        date_label.pack(anchor="w", padx=10, pady=(10, 2))
+        date_label.pack(anchor="w", pady=(0, 6))
         
-        # Preview text
-        preview = entry['text'][:100] + "..." if len(entry['text']) > 100 else entry['text']
+        # Preview text with modern typography
+        preview = entry['text'][:120] + "..." if len(entry['text']) > 120 else entry['text']
         text_label = ctk.CTkLabel(
-            item_frame,
+            content_frame,
             text=preview,
-            font=ctk.CTkFont(size=13),
+            font=self.theme_manager.typography.get_font("body"),
             anchor="w",
-            justify="left"
+            justify="left",
+            text_color=self.theme_manager.get_color("text_primary")
         )
-        text_label.pack(anchor="w", padx=10, pady=(0, 5))
+        text_label.pack(anchor="w", pady=(0, 8))
         
-        # Duration and language
-        info_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
-        info_frame.pack(fill="x", padx=10, pady=(0, 10))
+        # Bottom row: metadata and actions
+        bottom_frame = ctk.CTkFrame(content_frame, fg_color="transparent")
+        bottom_frame.pack(fill="x")
         
-        duration_text = f"⏱️ {entry['duration']}"
+        # Left side: metadata badges
+        metadata_frame = ctk.CTkFrame(bottom_frame, fg_color="transparent")
+        metadata_frame.pack(side="left", fill="x", expand=True)
+        
+        # Duration badge with icon
+        duration_badge = ctk.CTkFrame(
+            metadata_frame,
+            fg_color=self.theme_manager.get_color("surface_hover"),
+            corner_radius=6
+        )
+        duration_badge.pack(side="left", padx=(0, 8))
+        
+        duration_inner = ctk.CTkFrame(duration_badge, fg_color="transparent")
+        duration_inner.pack(padx=8, pady=4)
+        
+        # Clock icon
+        clock_icon = self.icon_manager.get_icon(
+            "clock", 
+            size=14, 
+            color=self.theme_manager.get_color("primary")
+        )
+        clock_icon_label = ctk.CTkLabel(
+            duration_inner,
+            text="",
+            image=clock_icon
+        )
+        clock_icon_label.image = clock_icon
+        clock_icon_label.pack(side="left", padx=(0, 4))
+        
         duration_label = ctk.CTkLabel(
-            info_frame,
-            text=duration_text,
-            font=ctk.CTkFont(size=11),
-            text_color="#8d64ec"
+            duration_inner,
+            text=entry['duration'],
+            font=self.theme_manager.typography.get_font("caption"),
+            text_color=self.theme_manager.get_color("primary")
         )
         duration_label.pack(side="left")
         
-        lang_label = ctk.CTkLabel(
-            info_frame,
-            text=f"🌐 {entry.get('language', 'Unknown')}",
-            font=ctk.CTkFont(size=11),
-            text_color="#b0b0b0"
+        # Language badge with icon
+        language_badge = ctk.CTkFrame(
+            metadata_frame,
+            fg_color=self.theme_manager.get_color("surface_hover"),
+            corner_radius=6
         )
-        lang_label.pack(side="left", padx=(10, 0))
+        language_badge.pack(side="left")
+        
+        lang_inner = ctk.CTkFrame(language_badge, fg_color="transparent")
+        lang_inner.pack(padx=8, pady=4)
+        
+        # Globe icon
+        globe_icon = self.icon_manager.get_icon(
+            "globe", 
+            size=14, 
+            color=self.theme_manager.get_color("text_secondary")
+        )
+        globe_icon_label = ctk.CTkLabel(
+            lang_inner,
+            text="",
+            image=globe_icon
+        )
+        globe_icon_label.image = globe_icon
+        globe_icon_label.pack(side="left", padx=(0, 4))
+        
+        lang_label = ctk.CTkLabel(
+            lang_inner,
+            text=entry.get('language', 'Unknown'),
+            font=self.theme_manager.typography.get_font("caption"),
+            text_color=self.theme_manager.get_color("text_secondary")
+        )
+        lang_label.pack(side="left")
+        
+        # Right side: action buttons
+        actions_frame = ctk.CTkFrame(bottom_frame, fg_color="transparent")
+        actions_frame.pack(side="right")
         
         # View button
-        view_btn = ctk.CTkButton(
-            info_frame,
+        view_btn = ModernButton(
+            actions_frame,
             text="View",
-            width=60,
-            height=25,
+            variant="primary",
+            width=70,
+            height=32,
             command=lambda e=entry: self.view_history_item(e)
         )
-        view_btn.pack(side="right")
+        view_btn.pack(side="right", padx=(8, 0))
         
-        # Delete button
-        delete_btn = ctk.CTkButton(
-            info_frame,
-            text="🗑️",
-            width=30,
-            height=25,
-            fg_color="gray",
-            hover_color="darkgray",
+        # Delete button with vector icon
+        try:
+            delete_icon = self.icon_manager.get_icon('trash-2', size=20, color='#ffffff')
+        except:
+            delete_icon = None
+        
+        delete_btn = ModernButton(
+            actions_frame,
+            text="🗑️" if not delete_icon else "",
+            variant="ghost",
+            icon=delete_icon,
+            width=32,
+            height=32,
             command=lambda e=entry: self.delete_history_item(e)
         )
-        delete_btn.pack(side="right", padx=(0, 5))
+        delete_btn.pack(side="right")
     
     def view_history_item(self, entry):
         """View a history item"""
@@ -3929,6 +4902,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.copy_button.configure(state="normal")
         self.export_button.configure(state="normal")
         self.clear_button.configure(state="normal")
+        self.magic_wand_button.configure(state="normal")
     
     def delete_history_item(self, entry):
         """Delete a history item"""
@@ -4036,8 +5010,6 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         """Clear all history filters"""
         self.history_search_entry.delete(0, "end")
         self.history_language_filter.set("All Languages")
-        self.history_date_from.delete(0, "end")
-        self.history_date_to.delete(0, "end")
         self.history_duration_filter.set("All Durations")
         self.history_sort_option.set("Newest First")
         self.refresh_history()
@@ -4064,27 +5036,56 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             self.history_language_filter.set("All Languages")
     
     # Settings callbacks
+    def show_settings_feedback(self, message, duration=2000):
+        """Show a temporary feedback message for settings changes"""
+        # Create feedback label if it doesn't exist
+        if not hasattr(self, 'settings_feedback_label'):
+            self.settings_feedback_label = ctk.CTkLabel(
+                self.settings_panel,
+                text="",
+                font=self.typography_manager.get_font('body'),
+                fg_color=self.theme_manager.get_color('accent'),
+                corner_radius=8,
+                height=40
+            )
+        
+        # Update and show the label
+        self.settings_feedback_label.configure(text=f"✓ {message}")
+        self.settings_feedback_label.place(relx=0.5, rely=0.95, anchor="center")
+        
+        # Fade in animation
+        self.animation_manager.fade_in(self.settings_feedback_label, duration=200)
+        
+        # Hide after duration
+        self.after(duration, lambda: self.settings_feedback_label.place_forget())
+    
     def on_language_change(self, value):
         self.settings_manager.set_setting("language", value)
+        self.show_settings_feedback(f"Language set to {value}")
     
     def on_model_change(self, value):
         self.settings_manager.set_setting("model", value)
         # Reload transcription engine with new model
         self.transcription_engine = TranscriptionEngine(self.settings_manager, self.dictionary_manager)
+        self.show_settings_feedback(f"Model changed to {value}")
     
     def on_autosave_change(self):
         value = self.autosave_switch.get() == 1
         self.settings_manager.set_setting("autosave", value)
+        status = "enabled" if value else "disabled"
+        self.show_settings_feedback(f"Auto-save {status}")
     
     def on_streaming_change(self):
         """Handle streaming transcription toggle"""
         self.streaming_enabled = self.streaming_switch.get() == 1
         status = "enabled" if self.streaming_enabled else "disabled"
         print(f"Real-time transcription {status}")
+        self.show_settings_feedback(f"Real-time transcription {status}")
     
     def on_device_change(self, value):
         self.settings_manager.set_setting("audio_device", value)
         self.update_device_indicator()
+        self.show_settings_feedback(f"Audio device changed")
 
     def update_device_indicator(self):
         """Update the device indicator in the sidebar"""
@@ -4120,6 +5121,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.settings_manager.set_setting("use_vad", value)
         status = "enabled" if value else "disabled"
         print(f"Voice Activity Detection {status}")
+        self.show_settings_feedback(f"Voice Activity Detection {status}")
     
     def on_vad_sensitivity_change(self, value):
         """Handle VAD sensitivity change"""
@@ -4132,6 +5134,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.settings_manager.set_setting("enable_diarization", value)
         status = "enabled" if value else "disabled"
         print(f"Speaker diarization {status}")
+        self.show_settings_feedback(f"Speaker diarization {status}")
     
     def on_theme_change(self, value):
         """Handle theme mode change (Dark/Light/System)"""
@@ -4148,10 +5151,99 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             "Forest Green": "green",
             "Dark Blue": "dark-blue"
         }
+    
+    def on_ai_provider_change(self, value):
+        """Handle AI provider selection change"""
+        self.settings_manager.set_setting("ai_provider", value)
+        provider_name = self.ai_provider_manager.PROVIDERS.get(value, {}).get('name', value)
+        self.show_settings_feedback(f"AI provider set to {provider_name}")
+        
+        # Update model dropdown with models for this provider
+        self.update_ai_model_dropdown()
+    
+    def update_ai_model_dropdown(self):
+        """Update the model dropdown based on selected provider"""
+        provider = self.settings_manager.get_setting("ai_provider", "openrouter")
+        provider_config = self.ai_provider_manager.PROVIDERS.get(provider, {})
+        models = provider_config.get('models', [])
+        
+        if models:
+            self.ai_model_combo.configure(values=models)
+            
+            # Set current model or default
+            current_model = self.settings_manager.get_setting(f"ai_{provider}_model")
+            if current_model and current_model in models:
+                self.ai_model_combo.set(current_model)
+            else:
+                default_model = provider_config.get('default_model', models[0])
+                self.ai_model_combo.set(default_model)
+        else:
+            self.ai_model_combo.configure(values=["No models available"])
+            self.ai_model_combo.set("No models available")
+    
+    def on_ai_model_change(self, value):
+        """Handle AI model selection change"""
+        provider = self.settings_manager.get_setting("ai_provider", "openrouter")
+        model_key = f"ai_{provider}_model"
+        self.settings_manager.set_setting(model_key, value)
+        self.show_settings_feedback(f"Model set to {value}")
+    
+    def save_ai_key(self, provider: str, api_key: str):
+        """Save AI provider API key"""
+        key_name = f"ai_{provider}_api_key"
+        self.settings_manager.set_setting(key_name, api_key)
+        provider_name = self.ai_provider_manager.PROVIDERS.get(provider, {}).get('name', provider)
+        self.show_settings_feedback(f"✓ {provider_name} API key saved")
+        self.logger.info(f"API key saved for {provider}")
+    
+    def save_lmstudio_endpoint(self, endpoint: str):
+        """Save LM Studio endpoint"""
+        self.settings_manager.set_setting("ai_lmstudio_endpoint", endpoint)
+        self.show_settings_feedback("✓ LM Studio endpoint saved")
         scheme_key = scheme_map.get(value, "purple")
         self.theme_manager.apply_color_scheme(scheme_key)
         print(f"Color scheme changed to: {value}")
         print("Note: Restart the application for color scheme changes to fully apply")
+    
+    def on_visual_theme_select(self, scheme_id):
+        """Handle visual theme card selection"""
+        # Update border colors for all theme cards
+        for sid, (card, accent_color) in self.theme_card_buttons.items():
+            if sid == scheme_id:
+                # Highlight selected theme
+                card.configure(border_color=accent_color, border_width=2)
+                # Animate selection
+                self.animation_manager.scale_on_hover(card, scale_factor=1.02)
+            else:
+                # Remove highlight from others
+                card.configure(border_width=0)
+        
+        # Apply the theme
+        self.theme_manager.apply_color_scheme(scheme_id)
+        self.settings_manager.set_setting("color_scheme", scheme_id)
+        
+        print(f"Color scheme changed to: {scheme_id}")
+        print("Note: Restart the application for color scheme changes to fully apply")
+    
+    def on_modern_ui_change(self):
+        """Handle modern UI toggle"""
+        enabled = self.modern_ui_switch.get() == 1
+        self.theme_manager.set_modern_ui_enabled(enabled)
+        
+        status = "enabled" if enabled else "disabled"
+        print(f"Modern UI {status}")
+        print("Note: Restart the application for changes to fully apply")
+        self.show_settings_feedback(f"Modern UI {status} - Restart required")
+    
+    def on_high_contrast_change(self):
+        """Handle high contrast mode toggle"""
+        enabled = self.high_contrast_switch.get() == 1
+        self.theme_manager.set_high_contrast_mode(enabled)
+        
+        status = "enabled" if enabled else "disabled"
+        print(f"High contrast mode {status}")
+        print("Note: Restart the application for changes to fully apply")
+        self.show_settings_feedback(f"High contrast mode {status} - Restart required")
 
     def on_recording_mode_change(self, value):
         """Handle recording mode change (Toggle/Hold)"""
@@ -4585,27 +5677,79 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Display entries
         if not entries:
-            empty_label = ctk.CTkLabel(
-                self.dict_scroll_frame,
-                text="No dictionary entries yet.\nAdd custom words to improve transcription accuracy.",
-                font=ctk.CTkFont(size=14),
-                text_color="#b0b0b0"
+            # Modern empty state with icon and helpful text
+            empty_frame = ctk.CTkFrame(self.dict_scroll_frame, fg_color="transparent")
+            empty_frame.pack(pady=60, padx=40)
+            
+            # Icon
+            book_icon = self.icon_manager.get_icon("book-open", size=48, color="#8d64ec")
+            icon_label = ctk.CTkLabel(
+                empty_frame,
+                image=book_icon,
+                text=""
             )
-            empty_label.pack(pady=50)
+            icon_label.pack(pady=(0, 16))
+            
+            # Main message
+            empty_title = ctk.CTkLabel(
+                empty_frame,
+                text="No Dictionary Entries",
+                font=self.typography_manager.get_font("heading"),
+                text_color=("#ffffff", "#e0e0e0")
+            )
+            empty_title.pack(pady=(0, 8))
+            
+            # Subtitle
+            empty_subtitle = ctk.CTkLabel(
+                empty_frame,
+                text="Add custom words and technical terms to improve\ntranscription accuracy for specialized vocabulary.",
+                font=self.typography_manager.get_font("body"),
+                text_color=("#e0e0e0", "#a0a0a0"),
+                justify="center"
+            )
+            empty_subtitle.pack(pady=(0, 20))
+            
+            # Helpful tip
+            tip_frame = ctk.CTkFrame(
+                empty_frame,
+                fg_color=("#2a2a3e40", "#1a1a2e40"),
+                corner_radius=8
+            )
+            tip_frame.pack(fill="x", pady=(0, 0))
+            
+            tip_icon = self.icon_manager.get_icon("lightbulb", size=16, color="#fbbf24")
+            tip_icon_label = ctk.CTkLabel(
+                tip_frame,
+                image=tip_icon,
+                text=""
+            )
+            tip_icon_label.pack(side="left", padx=(12, 8), pady=12)
+            
+            tip_text = ctk.CTkLabel(
+                tip_frame,
+                text="Tip: Use the form above to add words like names, brands, or technical terms",
+                font=self.typography_manager.get_font("caption"),
+                text_color=("#fbbf24", "#fbbf24"),
+                anchor="w"
+            )
+            tip_text.pack(side="left", padx=(0, 12), pady=12, fill="x", expand=True)
         else:
             for entry in entries:
                 self.create_dictionary_item(entry)
     
     def create_dictionary_item(self, entry):
         """Create a dictionary entry item widget"""
-        item_frame = ctk.CTkFrame(self.dict_scroll_frame)
-        item_frame.pack(fill="x", pady=5, padx=5)
+        from design_system.components import ModernCard, ModernButton
+        
+        # Use ModernCard for glassmorphic styling
+        item_frame = ModernCard(self.dict_scroll_frame, elevation="low")
+        item_frame.pack(fill="x", pady=8, padx=5)
         
         # Left side - entry info
         info_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
-        info_frame.pack(side="left", fill="both", expand=True, padx=15, pady=10)
+        info_frame.pack(side="left", fill="both", expand=True, padx=15, pady=12)
         
-        # Word and replacement
+        # Word and replacement with modern typography
         word_text = entry["word"]
         if entry.get("replacement") and entry["replacement"] != entry["word"]:
             word_text += f" → {entry['replacement']}"
@@ -4613,7 +5757,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         word_label = ctk.CTkLabel(
             info_frame,
             text=word_text,
-            font=ctk.CTkFont(size=14, weight="bold"),
+            font=self.typography_manager.get_font("subheading"),
             anchor="w"
         )
         word_label.pack(anchor="w")
@@ -4631,19 +5775,19 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             details_label = ctk.CTkLabel(
                 info_frame,
                 text=" • ".join(details),
-                font=ctk.CTkFont(size=11),
-                text_color="#b0b0b0",
+                font=self.typography_manager.get_font("caption"),
+                text_color=("#e0e0e0", "#a0a0a0"),
                 anchor="w"
             )
-            details_label.pack(anchor="w", pady=(2, 0))
+            details_label.pack(anchor="w", pady=(4, 0))
         
         # Created date
         if entry.get("created"):
             date_label = ctk.CTkLabel(
                 info_frame,
                 text=f"Added: {entry['created']}",
-                font=ctk.CTkFont(size=10),
-                text_color="#b0b0b0",
+                font=self.typography_manager.get_font("caption"),
+                text_color=("#b0b0b0", "#808080"),
                 anchor="w"
             )
             date_label.pack(anchor="w", pady=(2, 0))
@@ -4652,26 +5796,29 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         button_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
         button_frame.pack(side="right", padx=10)
         
-        edit_btn = ctk.CTkButton(
+        # Edit button with icon
+        edit_icon = self.icon_manager.get_icon("edit-3", size=14, color="#8d64ec")
+        edit_btn = ModernButton(
             button_frame,
-            text="✏️ Edit",
+            text="Edit",
             command=lambda e=entry: self.edit_dictionary_entry(e),
+            variant="secondary",
+            icon=edit_icon,
             width=80,
-            height=30,
-            fg_color="transparent",
-            border_width=1,
-            border_color=("#8d64ec", "#7e44e1")
+            height=32
         )
         edit_btn.pack(side="left", padx=5)
         
-        delete_btn = ctk.CTkButton(
+        # Delete button with icon
+        delete_icon = self.icon_manager.get_icon("trash-2", size=14, color="#ffffff")
+        delete_btn = ModernButton(
             button_frame,
-            text="🗑️",
+            text="",
             command=lambda e=entry: self.delete_dictionary_entry(e),
+            variant="danger",
+            icon=delete_icon,
             width=40,
-            height=30,
-            fg_color=("#ef4444", "#dc2626"),
-            hover_color=("#dc2626", "#b91c1c")
+            height=32
         )
         delete_btn.pack(side="left", padx=5)
     

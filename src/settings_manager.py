@@ -50,7 +50,20 @@ class SettingsManager:
             "recording_mode": "toggle",  # Recording mode: "toggle" or "hold"
             "start_minimized": False,  # Start minimized to tray
             "minimize_to_tray": True,  # Minimize to tray instead of taskbar
-            "show_notifications": True  # Show system notifications
+            "show_notifications": True,  # Show system notifications
+            # AI Enhancement settings
+            "ai_provider": "openrouter",  # Default AI provider
+            "ai_openrouter_api_key": "",
+            "ai_openrouter_model": "openai/gpt-4o-mini",
+            "ai_openai_api_key": "",
+            "ai_openai_model": "gpt-4o-mini",
+            "ai_anthropic_api_key": "",
+            "ai_anthropic_model": "claude-sonnet-4",
+            "ai_google_api_key": "",
+            "ai_google_model": "gemini-2.5-pro",
+            "ai_lmstudio_api_key": "not-needed",
+            "ai_lmstudio_model": "local-model",
+            "ai_lmstudio_endpoint": "http://localhost:1234/v1/chat/completions"
         }
         
         # Apply platform-specific settings
