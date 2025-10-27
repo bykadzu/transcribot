@@ -103,6 +103,15 @@ class HotkeyManager:
                 if self.logger:
                     self.logger.info(f"Quick Insert hotkey registered: {quick_insert_hotkey} (Mode: {quick_insert_mode})")
 
+            # Register TTS hotkey (if enabled)
+            tts_enabled = self.settings_manager.get_setting('enable_tts', False)
+            if tts_enabled:
+                tts_hotkey = self.settings_manager.get_setting('tts_hotkey', 'ctrl+shift+t')
+                self.register_hotkey(tts_hotkey, self._on_tts_trigger, "TTS Speak Selected Text")
+
+                if self.logger:
+                    self.logger.info(f"TTS hotkey registered: {tts_hotkey}")
+
             self.is_listening = True
 
             if self.logger:
@@ -512,3 +521,47 @@ class HotkeyManager:
         except Exception as e:
             if self.logger:
                 self.logger.error(f"Error stopping quick insert: {e}")
+
+    def _on_tts_trigger(self):
+        """
+        Handle global hotkey for TTS (text-to-speech).
+        This is called from the keyboard library thread.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey pressed: TTS Speak Selected Text")
+
+            # Schedule the action on the main UI thread
+            self.app.after(0, self._handle_tts_speak)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in TTS hotkey: {e}")
+
+    def _handle_tts_speak(self):
+        """
+        Handle TTS speak on the main UI thread.
+        """
+        try:
+            if hasattr(self.app, 'tts_manager'):
+                # Callback to show notification
+                def tts_callback(success, message):
+                    if success:
+                        self.app.tray_manager.show_notification(
+                            "Text-to-Speech",
+                            "Playing audio..."
+                        )
+                    else:
+                        self.app.tray_manager.show_notification(
+                            "Text-to-Speech Error",
+                            message
+                        )
+
+                self.app.tts_manager.speak_selected_text(tts_callback)
+
+                if self.logger:
+                    self.logger.info("TTS speak triggered via global hotkey")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error handling TTS speak: {e}")

@@ -78,7 +78,12 @@ class SettingsManager:
             "ai_google_model": "gemini-2.5-pro",
             "ai_lmstudio_api_key": "not-needed",
             "ai_lmstudio_model": "local-model",
-            "ai_lmstudio_endpoint": "http://localhost:1234/v1/chat/completions"
+            "ai_lmstudio_endpoint": "http://localhost:1234/v1/chat/completions",
+            # Text-to-Speech (TTS) settings
+            "enable_tts": False,  # Enable TTS feature
+            "elevenlabs_api_key": "",  # ElevenLabs API key
+            "elevenlabs_voice_id": "",  # Selected voice ID
+            "tts_hotkey": "ctrl+shift+t",  # TTS hotkey (default: Ctrl+Shift+T)
         }
         
         # Apply platform-specific settings

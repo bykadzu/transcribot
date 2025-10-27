@@ -164,15 +164,33 @@ class TrayManager:
     def update_icon_state(self, is_recording: bool):
         """
         Update the tray icon based on application state
-        
+
         Args:
             is_recording: True if currently recording, False otherwise
         """
         if not self.icon:
             return
-            
+
         color = 'red' if is_recording else 'gray'
         new_image = self._create_icon_image(color)
-        
+
         # Update icon image
         self.icon.icon = new_image
+
+    def show_notification(self, title: str, message: str):
+        """
+        Show a system notification
+
+        Args:
+            title: Notification title
+            message: Notification message
+        """
+        if self.icon:
+            try:
+                self.icon.notify(title=title, message=message)
+            except Exception as e:
+                print(f"Could not show notification: {e}")
+
+    def show_recording_notification(self):
+        """Show notification that recording has started"""
+        self.show_notification("Recording Started", "Recording audio...")

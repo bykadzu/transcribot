@@ -33,8 +33,9 @@ from hotkey_manager import HotkeyManager
 from ai_provider_manager import AIProviderManager
 from recording_overlay import QuickInsertOverlay
 from quick_insert_manager import QuickInsertManager
+from tts_manager import TTSManager
 from platform_utils import (
-    is_macos, is_windows, is_linux, 
+    is_macos, is_windows, is_linux,
     get_platform_specific_settings,
     setup_macos_permissions,
     print_platform_info
@@ -89,6 +90,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.tray_manager = TrayManager(self, self.settings_manager)
         self.hotkey_manager = HotkeyManager(self, self.settings_manager, self.logger)
         self.ai_provider_manager = AIProviderManager(self.settings_manager)
+        self.tts_manager = TTSManager(self.settings_manager, self.logger)
 
         # Initialize quick insert overlay and manager
         self.quick_insert_overlay = QuickInsertOverlay(self, self.settings_manager)
@@ -3938,7 +3940,122 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=80,
             command=lambda: self.save_lmstudio_endpoint(self.lmstudio_endpoint_entry.get())
         ).pack(side="left", padx=5)
-        
+
+        # Separator line
+        separator = ctk.CTkFrame(ai_section, height=2, fg_color="#333333")
+        separator.pack(fill="x", padx=20, pady=20)
+
+        # TTS (Text-to-Speech) section
+        ctk.CTkLabel(
+            ai_section,
+            text="🔊 Text-to-Speech (ElevenLabs)",
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
+
+        # TTS Enable toggle
+        tts_enable_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        tts_enable_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(tts_enable_frame, text="Enable TTS:", width=150).pack(side="left")
+        self.tts_enable_switch = ctk.CTkSwitch(
+            tts_enable_frame,
+            text="",
+            command=self.on_tts_toggle
+        )
+        if self.settings_manager.get_setting("enable_tts", False):
+            self.tts_enable_switch.select()
+        self.tts_enable_switch.pack(side="left", padx=10)
+
+        # TTS hotkey
+        tts_hotkey_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        tts_hotkey_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(tts_hotkey_frame, text="TTS Hotkey:", width=150).pack(side="left")
+        self.tts_hotkey_entry = ctk.CTkEntry(
+            tts_hotkey_frame,
+            width=200,
+            placeholder_text="ctrl+shift+t"
+        )
+        self.tts_hotkey_entry.insert(0, self.settings_manager.get_setting("tts_hotkey", "ctrl+shift+t"))
+        self.tts_hotkey_entry.pack(side="left", padx=10)
+
+        ctk.CTkButton(
+            tts_hotkey_frame,
+            text="Save",
+            width=80,
+            command=self.save_tts_hotkey
+        ).pack(side="left", padx=5)
+
+        # ElevenLabs API Key
+        elevenlabs_label = ctk.CTkLabel(
+            ai_section,
+            text="ElevenLabs API Configuration",
+            font=self.typography_manager.get_font('body-medium')
+        )
+        elevenlabs_label.pack(anchor="w", padx=20, pady=(12, 8))
+
+        elevenlabs_key_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        elevenlabs_key_frame.pack(fill="x", padx=20, pady=8)
+
+        ctk.CTkLabel(elevenlabs_key_frame, text="API Key:", width=150).pack(side="left")
+        self.elevenlabs_key_entry = ctk.CTkEntry(
+            elevenlabs_key_frame,
+            width=300,
+            placeholder_text="Enter your ElevenLabs API key",
+            show="*"
+        )
+        self.elevenlabs_key_entry.insert(0, self.settings_manager.get_setting("elevenlabs_api_key", ""))
+        self.elevenlabs_key_entry.pack(side="left", padx=10)
+
+        ctk.CTkButton(
+            elevenlabs_key_frame,
+            text="Save",
+            width=80,
+            command=self.save_elevenlabs_key
+        ).pack(side="left", padx=5)
+
+        # Voice selection
+        voice_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        voice_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(voice_frame, text="Voice:", width=150).pack(side="left")
+        self.tts_voice_combo = ModernComboBox(
+            voice_frame,
+            values=["(Configure API key first)"],
+            width=300,
+            command=self.on_tts_voice_change
+        )
+        self.tts_voice_combo.pack(side="left", padx=10)
+
+        ctk.CTkButton(
+            voice_frame,
+            text="🔄 Refresh Voices",
+            width=130,
+            command=self.refresh_tts_voices
+        ).pack(side="left", padx=5)
+
+        ctk.CTkButton(
+            voice_frame,
+            text="▶ Test Voice",
+            width=100,
+            command=self.test_tts_voice
+        ).pack(side="left", padx=5)
+
+        # TTS Info
+        tts_info = ctk.CTkLabel(
+            ai_section,
+            text="💡 Select text anywhere and press the hotkey to hear it spoken with natural AI voices.\nGet your ElevenLabs API key at: elevenlabs.io",
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0",
+            wraplength=600,
+            justify="left"
+        )
+        tts_info.pack(anchor="w", padx=20, pady=(8, 12))
+
+        # Load voices if API key is configured
+        if self.settings_manager.get_setting("elevenlabs_api_key", ""):
+            self.refresh_tts_voices()
+
         # Privacy note
         privacy_note = ctk.CTkLabel(
             ai_section,
@@ -5413,10 +5530,120 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         """Save LM Studio endpoint"""
         self.settings_manager.set_setting("ai_lmstudio_endpoint", endpoint)
         self.show_settings_feedback("✓ LM Studio endpoint saved")
-        scheme_key = scheme_map.get(value, "orange")
-        self.theme_manager.apply_color_scheme(scheme_key)
-        print(f"Color scheme changed to: {value}")
-        print("Note: Restart the application for color scheme changes to fully apply")
+
+    def on_tts_toggle(self):
+        """Handle TTS enable/disable toggle"""
+        enabled = self.tts_enable_switch.get() == 1
+        self.settings_manager.set_setting("enable_tts", enabled)
+        self.tts_manager.is_enabled = enabled
+
+        # Restart hotkey listener to apply changes
+        if hasattr(self, 'hotkey_manager'):
+            self.hotkey_manager.stop_listening()
+            self.hotkey_manager.start_listening()
+
+        status = "enabled" if enabled else "disabled"
+        self.show_settings_feedback(f"✓ Text-to-Speech {status}")
+        self.logger.info(f"TTS {status}")
+
+    def save_tts_hotkey(self):
+        """Save TTS hotkey"""
+        hotkey = self.tts_hotkey_entry.get().strip()
+        if hotkey:
+            self.settings_manager.set_setting("tts_hotkey", hotkey)
+
+            # Restart hotkey listener to apply changes
+            if hasattr(self, 'hotkey_manager'):
+                self.hotkey_manager.stop_listening()
+                self.hotkey_manager.start_listening()
+
+            self.show_settings_feedback(f"✓ TTS hotkey set to: {hotkey}")
+            self.logger.info(f"TTS hotkey changed to: {hotkey}")
+        else:
+            self.show_settings_feedback("❌ Please enter a valid hotkey")
+
+    def save_elevenlabs_key(self):
+        """Save ElevenLabs API key"""
+        api_key = self.elevenlabs_key_entry.get().strip()
+        if api_key:
+            self.settings_manager.set_setting("elevenlabs_api_key", api_key)
+            self.tts_manager.api_key = api_key
+            self.show_settings_feedback("✓ ElevenLabs API key saved")
+            self.logger.info("ElevenLabs API key saved")
+
+            # Refresh voices list
+            self.refresh_tts_voices()
+        else:
+            self.show_settings_feedback("❌ Please enter an API key")
+
+    def refresh_tts_voices(self):
+        """Refresh the list of available TTS voices"""
+        try:
+            voices = self.tts_manager.get_available_voices()
+
+            if voices:
+                voice_names = [f"{v['name']} ({v['voice_id'][:8]}...)" for v in voices]
+                self.tts_voice_combo.configure(values=voice_names)
+
+                # Store voice mapping for later use
+                self.tts_voice_map = {f"{v['name']} ({v['voice_id'][:8]}...)": v['voice_id'] for v in voices}
+
+                # Select current voice if set
+                current_voice_id = self.settings_manager.get_setting("elevenlabs_voice_id", "")
+                if current_voice_id:
+                    for name, vid in self.tts_voice_map.items():
+                        if vid == current_voice_id:
+                            self.tts_voice_combo.set(name)
+                            break
+                elif voice_names:
+                    self.tts_voice_combo.set(voice_names[0])
+                    # Auto-select first voice
+                    self.settings_manager.set_setting("elevenlabs_voice_id", voices[0]['voice_id'])
+                    self.tts_manager.voice_id = voices[0]['voice_id']
+
+                self.show_settings_feedback(f"✓ Loaded {len(voices)} voices")
+                self.logger.info(f"Loaded {len(voices)} TTS voices")
+            else:
+                self.tts_voice_combo.configure(values=["(No voices available)"])
+                self.show_settings_feedback("❌ Could not load voices. Check your API key.")
+
+        except Exception as e:
+            self.logger.error(f"Error refreshing TTS voices: {e}")
+            self.show_settings_feedback(f"❌ Error loading voices: {str(e)}")
+
+    def on_tts_voice_change(self, value):
+        """Handle TTS voice selection change"""
+        if hasattr(self, 'tts_voice_map') and value in self.tts_voice_map:
+            voice_id = self.tts_voice_map[value]
+            self.settings_manager.set_setting("elevenlabs_voice_id", voice_id)
+            self.tts_manager.voice_id = voice_id
+            self.show_settings_feedback(f"✓ Voice changed to: {value.split(' (')[0]}")
+            self.logger.info(f"TTS voice changed to: {voice_id}")
+
+    def test_tts_voice(self):
+        """Test the currently selected TTS voice"""
+        if not self.tts_manager.is_configured():
+            self.show_settings_feedback("❌ Please configure TTS first (API key and voice)")
+            return
+
+        test_text = "Hello! This is a test of the text to speech voice. How do I sound?"
+
+        def callback(success, message):
+            if success:
+                self.show_settings_feedback("▶ Playing test audio...")
+            else:
+                self.show_settings_feedback(f"❌ Test failed: {message}")
+
+        self.tts_manager.speak_selected_text(callback)
+        # Temporarily override the capture method to use test text
+        original_capture = self.tts_manager.capture_selected_text
+        self.tts_manager.capture_selected_text = lambda: test_text
+
+        # Run the TTS
+        threading.Thread(target=lambda: [
+            self.tts_manager.speak_selected_text(callback),
+            setattr(self.tts_manager, 'capture_selected_text', original_capture)
+        ], daemon=True).start()
     
     def on_visual_theme_select(self, scheme_id):
         """Handle visual theme card selection"""

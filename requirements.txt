@@ -25,6 +25,9 @@ python-json-logger==2.0.7
 # Clipboard operations
 pyperclip==1.8.2
 
+# Audio playback for TTS
+pygame>=2.6.0
+
 # Document export
 python-docx==1.1.0
 reportlab==4.0.7
