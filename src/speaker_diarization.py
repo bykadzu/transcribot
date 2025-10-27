@@ -23,19 +23,23 @@ class SpeakerDiarization:
         self.model_loaded = False
         self.speaker_names = {}  # Map speaker IDs to custom names
         
-    def load_model(self):
+    def load_model(self, hf_token: Optional[str] = None):
         """
         Load the pyannote speaker diarization pipeline
         Requires HuggingFace token for model access
+
+        Args:
+            hf_token: HuggingFace token (optional, will check environment if not provided)
         """
         try:
             from pyannote.audio import Pipeline
-            
-            # Check for HuggingFace token
-            hf_token = os.environ.get("HUGGINGFACE_TOKEN")
-            
+
+            # Check for HuggingFace token - first from parameter, then from environment
             if not hf_token:
-                print("Warning: HUGGINGFACE_TOKEN not found in environment")
+                hf_token = os.environ.get("HUGGINGFACE_TOKEN")
+
+            if not hf_token:
+                print("Warning: HUGGINGFACE_TOKEN not found in settings or environment")
                 print("Speaker diarization requires a HuggingFace token")
                 print("Get one at: https://huggingface.co/settings/tokens")
                 return False
@@ -66,14 +70,15 @@ class SpeakerDiarization:
             print(f"Error loading speaker diarization model: {e}")
             return False
     
-    def process_audio(self, audio_file: str, num_speakers: Optional[int] = None) -> List[Dict]:
+    def process_audio(self, audio_file: str, num_speakers: Optional[int] = None, hf_token: Optional[str] = None) -> List[Dict]:
         """
         Process audio file and identify speakers
-        
+
         Args:
             audio_file: Path to audio file
             num_speakers: Optional hint for number of speakers (None for auto-detect)
-            
+            hf_token: HuggingFace token (optional, will check environment if not provided)
+
         Returns:
             List of speaker segments with format:
             [
@@ -87,7 +92,7 @@ class SpeakerDiarization:
         """
         try:
             if not self.model_loaded:
-                if not self.load_model():
+                if not self.load_model(hf_token):
                     return []
             
             if not os.path.exists(audio_file):

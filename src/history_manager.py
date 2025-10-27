@@ -5,6 +5,7 @@ Handles storage and retrieval of transcription history
 
 import json
 import os
+import threading
 from datetime import datetime
 import uuid
 
@@ -13,9 +14,11 @@ class HistoryManager:
     def __init__(self):
         self.data_dir = os.path.join(os.path.dirname(__file__), "..", "data")
         os.makedirs(self.data_dir, exist_ok=True)
-        
+
         self.history_file = os.path.join(self.data_dir, "history.json")
         self.history = self.load_history()
+        self._save_lock = threading.Lock()  # Prevent concurrent writes
+        self._pending_save = None  # Track pending save thread
     
     def load_history(self):
         """Load history from JSON file"""
@@ -29,15 +32,50 @@ class HistoryManager:
             print(f"Error loading history: {e}")
             return []
     
-    def save_history(self):
-        """Save history to JSON file"""
+    def save_history(self, async_mode=True):
+        """
+        Save history to JSON file
+
+        Args:
+            async_mode: If True, save in background thread (default). If False, save synchronously.
+        """
+        if async_mode:
+            self._save_history_async()
+        else:
+            self._save_history_sync()
+        return True
+
+    def _save_history_sync(self):
+        """Synchronous save - blocks until complete"""
         try:
-            with open(self.history_file, 'w', encoding='utf-8') as f:
-                json.dump(self.history, f, indent=2, ensure_ascii=False)
+            with self._save_lock:
+                with open(self.history_file, 'w', encoding='utf-8') as f:
+                    json.dump(self.history, f, indent=2, ensure_ascii=False)
             return True
         except Exception as e:
             print(f"Error saving history: {e}")
             return False
+
+    def _save_history_async(self):
+        """Asynchronous save - runs in background thread"""
+        # Cancel any pending save
+        if self._pending_save and self._pending_save.is_alive():
+            # Let the previous save complete, then start new one
+            pass
+
+        # Create a copy of history to save (prevent race conditions)
+        history_copy = self.history.copy()
+
+        def save_worker():
+            try:
+                with self._save_lock:
+                    with open(self.history_file, 'w', encoding='utf-8') as f:
+                        json.dump(history_copy, f, indent=2, ensure_ascii=False)
+            except Exception as e:
+                print(f"Error saving history (async): {e}")
+
+        self._pending_save = threading.Thread(target=save_worker, daemon=True)
+        self._pending_save.start()
     
     def add_entry(self, text, duration, language="English"):
         """Add a new transcription entry"""

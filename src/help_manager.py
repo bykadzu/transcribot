@@ -512,8 +512,8 @@ class HelpDialog(ctk.CTkToplevel):
                 height=40,
                 font=ctk.CTkFont(size=13),
                 fg_color="transparent",
-                text_color=("gray10", "gray90"),
-                hover_color=("gray70", "gray30"),
+                text_color=("#0a0e1a", "#ffffff"),
+                hover_color=("gray70", "#2a2f3a"),
                 anchor="w"
             )
             btn.grid(row=i, column=0, padx=15, pady=3, sticky="ew")
@@ -531,8 +531,8 @@ class HelpDialog(ctk.CTkToplevel):
             height=40,
             font=ctk.CTkFont(size=13),
             fg_color="transparent",
-            text_color=("gray10", "gray90"),
-            hover_color=("gray70", "gray30"),
+            text_color=("#0a0e1a", "#ffffff"),
+            hover_color=("gray70", "#2a2f3a"),
             anchor="w"
         )
         shortcuts_btn.grid(row=len(topics)+2, column=0, padx=15, pady=3, sticky="ew")
@@ -543,8 +543,8 @@ class HelpDialog(ctk.CTkToplevel):
             text="Close Help",
             command=self.destroy,
             height=40,
-            fg_color=("gray70", "gray30"),
-            hover_color=("gray60", "gray40")
+            fg_color=("gray70", "#0a0e1a"),
+            hover_color=("gray60", "#12161f")
         )
         close_btn.grid(row=21, column=0, padx=20, pady=20, sticky="ew")
         
@@ -591,7 +591,7 @@ class HelpDialog(ctk.CTkToplevel):
             # Highlight active button
             for key, btn in self.topic_buttons.items():
                 if key == topic_key:
-                    btn.configure(fg_color=("gray75", "gray25"))
+                    btn.configure(fg_color=("gray75", "#12161f"))
                 else:
                     btn.configure(fg_color="transparent")
     
@@ -682,7 +682,7 @@ class ToolTip:
         label = ctk.CTkLabel(
             self.tooltip_window,
             text=self.text,
-            fg_color=("gray85", "gray20"),
+            fg_color=("gray85", "#0a0e1a"),
             corner_radius=6,
             padx=10,
             pady=5,

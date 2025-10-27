@@ -25,96 +25,54 @@ class EnhancedThemeManager(ThemeManager):
     and integrated design system managers.
     """
     
-    # Modern color schemes with glassmorphism support
+    # Modern color schemes with minimal dark navy palette
     MODERN_SCHEMES = {
-        'purple-glass': {
-            'name': 'Purple Glass (Modern)',
-            'primary': '#a78bfa',
-            'primary_hover': '#8b5cf6',
-            'background': '#1a1a2e',
-            'surface': '#16213e',
-            'surface_alpha': 0.7,  # For glassmorphism
-            'surface_hover': '#0f3460',
-            'text_primary': '#ffffff',
-            'text_secondary': '#e0e0e0',
-            'text_tertiary': '#a3a3a3',
-            'accent': '#a78bfa',
-            'accent_hover': '#8b5cf6',
-            'success': '#10b981',
+        'orange-glass': {
+            'name': 'Dark Navy (Modern)',
+            'primary': '#fbbf24',           # Orange accent
+            'primary_hover': '#f59e0b',     # Darker orange
+            'background': '#050810',        # Main background (very dark)
+            'sidebar': '#020408',           # Sidebar (darkest)
+            'surface': '#0a0e1a',           # Cards/content (lighter than bg)
+            'surface_alpha': 0.7,           # For glassmorphism
+            'surface_hover': '#12161f',     # Card hover
+            'text_primary': '#ffffff',      # Pure white
+            'text_secondary': '#e0e0e0',    # Off-white
+            'text_tertiary': '#a3a3a3',     # Muted gray
+            'accent': '#fbbf24',            # Orange accent
+            'accent_hover': '#f59e0b',      # Darker orange
+            'success': '#10b981',           # Green (kept)
             'success_hover': '#059669',
-            'warning': '#fbbf24',
+            'warning': '#fbbf24',           # Orange for warnings
             'warning_hover': '#f59e0b',
-            'error': '#ef4444',
+            'error': '#ef4444',             # Red (kept)
             'error_hover': '#dc2626',
-            'border': '#404040',
+            'border': '#2a2f3a',            # Very dark border
             'ctk_theme': 'blue'
         },
-        'ocean-glass': {
-            'name': 'Ocean Glass',
-            'primary': '#3b82f6',
-            'primary_hover': '#2563eb',
-            'background': '#0f172a',
-            'surface': '#1e293b',
-            'surface_alpha': 0.7,
-            'surface_hover': '#334155',
-            'text_primary': '#ffffff',
-            'text_secondary': '#e2e8f0',
-            'text_tertiary': '#94a3b8',
-            'accent': '#3b82f6',
-            'accent_hover': '#2563eb',
-            'success': '#10b981',
+        'navy-minimal': {
+            'name': 'Navy Minimal (High Contrast)',
+            'primary': '#fbbf24',           # Orange accent
+            'primary_hover': '#f59e0b',     # Darker orange
+            'background': '#000000',        # Pure black
+            'sidebar': '#000000',           # Sidebar pure black
+            'surface': '#0a0e1a',           # Very dark navy cards
+            'surface_alpha': 0.9,           # Less transparent
+            'surface_hover': '#12161f',     # Near-black hover
+            'text_primary': '#ffffff',      # Pure white
+            'text_secondary': '#e9ecef',    # Very light
+            'text_tertiary': '#dee2e6',     # Light gray
+            'accent': '#fbbf24',            # Orange accent
+            'accent_hover': '#f59e0b',      # Darker orange
+            'success': '#10b981',           # Green
             'success_hover': '#059669',
-            'warning': '#f59e0b',
-            'warning_hover': '#d97706',
-            'error': '#ef4444',
+            'warning': '#fbbf24',           # Orange
+            'warning_hover': '#f59e0b',
+            'error': '#ef4444',             # Red
             'error_hover': '#dc2626',
-            'border': '#475569',
+            'border': '#343a40',            # Darker border
             'ctk_theme': 'blue'
         },
-        'emerald-glass': {
-            'name': 'Emerald Glass',
-            'primary': '#10b981',
-            'primary_hover': '#059669',
-            'background': '#022c22',
-            'surface': '#064e3b',
-            'surface_alpha': 0.7,
-            'surface_hover': '#065f46',
-            'text_primary': '#ffffff',
-            'text_secondary': '#d1fae5',
-            'text_tertiary': '#6ee7b7',
-            'accent': '#10b981',
-            'accent_hover': '#059669',
-            'success': '#34d399',
-            'success_hover': '#10b981',
-            'warning': '#fbbf24',
-            'warning_hover': '#f59e0b',
-            'error': '#ef4444',
-            'error_hover': '#dc2626',
-            'border': '#047857',
-            'ctk_theme': 'green'
-        },
-        'rose-glass': {
-            'name': 'Rose Glass',
-            'primary': '#f43f5e',
-            'primary_hover': '#e11d48',
-            'background': '#1f1721',
-            'surface': '#3f1f2e',
-            'surface_alpha': 0.7,
-            'surface_hover': '#4c1d3a',
-            'text_primary': '#ffffff',
-            'text_secondary': '#fecdd3',
-            'text_tertiary': '#fda4af',
-            'accent': '#f43f5e',
-            'accent_hover': '#e11d48',
-            'success': '#10b981',
-            'success_hover': '#059669',
-            'warning': '#fbbf24',
-            'warning_hover': '#f59e0b',
-            'error': '#ef4444',
-            'error_hover': '#dc2626',
-            'border': '#881337',
-            'ctk_theme': 'blue'
-        }
     }
     
     # Transparency levels for glassmorphism
@@ -169,7 +127,7 @@ class EnhancedThemeManager(ThemeManager):
         
         # Track current modern scheme
         self.current_modern_scheme = self.settings_manager.get_setting(
-            "modern_color_scheme", "purple-glass"
+            "modern_color_scheme", "orange-glass"
         )
         
         # Check if modern UI is enabled
@@ -298,8 +256,8 @@ class EnhancedThemeManager(ThemeManager):
             scheme_name = self.current_modern_scheme
         
         return self.MODERN_SCHEMES.get(
-            scheme_name, 
-            self.MODERN_SCHEMES['purple-glass']
+            scheme_name,
+            self.MODERN_SCHEMES['orange-glass']
         )
     
     def get_current_modern_scheme(self) -> str:
@@ -476,7 +434,7 @@ class EnhancedThemeManager(ThemeManager):
             Hex color string
         """
         scheme = self.get_modern_scheme(scheme_name)
-        return scheme.get(color_key, scheme.get('primary', '#a78bfa'))
+        return scheme.get(color_key, scheme.get('primary', '#fbbf24'))
     
     def create_smooth_transition(self, widget, from_scheme: str, 
                                 to_scheme: str, duration: int = 300):

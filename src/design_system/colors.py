@@ -1,7 +1,7 @@
 """
 Color Palette and Utilities for WisperFlow Design System
 
-Provides modern purple-glass color palette with utility functions for color manipulation
+Provides modern orange-sunset color palette with utility functions for color manipulation
 and WCAG contrast validation.
 """
 
@@ -13,72 +13,74 @@ logger = logging.getLogger(__name__)
 
 
 class ColorPalette:
-    """Modern purple-glass color palette with light and dark mode support"""
-    
-    # Primary purple colors
+    """Minimal dark navy color palette with orange accents"""
+
+    # Primary orange accent colors (main accent color)
     PRIMARY = {
-        '50': '#faf5ff',
-        '100': '#f3e8ff',
-        '200': '#e9d5ff',
-        '300': '#d8b4fe',
-        '400': '#c084fc',
-        '500': '#a855f7',
-        '600': '#9333ea',
-        '700': '#7e22ce',
-        '800': '#6b21a8',
-        '900': '#581c87',
+        '50': '#fff7ed',
+        '100': '#ffedd5',
+        '200': '#fed7aa',
+        '300': '#fdba74',
+        '400': '#fb923c',
+        '500': '#fbbf24',  # Main orange
+        '600': '#f59e0b',  # Darker orange
+        '700': '#d97706',
+        '800': '#b45309',
+        '900': '#92400e',
     }
-    
-    # Neutral colors for dark mode
+
+    # Dark navy and near-black neutrals (main UI colors)
     NEUTRAL = {
-        '50': '#fafafa',
-        '100': '#f5f5f5',
-        '200': '#e5e5e5',
-        '300': '#d4d4d4',
-        '400': '#a3a3a3',
-        '500': '#737373',
-        '600': '#525252',
-        '700': '#404040',
-        '800': '#262626',
-        '900': '#171717',
+        '50': '#f8f9fa',     # Lightest (rarely used)
+        '100': '#e9ecef',    # Very light gray
+        '200': '#dee2e6',    # Light gray
+        '300': '#a3a3a3',    # Tertiary text
+        '400': '#6c757d',    # Medium gray
+        '500': '#495057',    # Dark gray
+        '600': '#343a40',    # Darker gray
+        '700': '#2a2f3a',    # Border color
+        '800': '#1a1f2e',    # Surface hover / Cards
+        '900': '#12161f',    # Surface / Main cards
+        '950': '#0a0e1a',    # Main background
+        '975': '#050810',    # Sidebar (darkest - nearly black)
     }
-    
-    # Semantic colors
+
+    # Semantic colors (simplified - no blue info colors)
     SEMANTIC = {
         'success': '#10b981',
         'success_hover': '#059669',
-        'warning': '#fbbf24',
+        'warning': '#fbbf24',      # Orange for warnings
         'warning_hover': '#f59e0b',
         'error': '#ef4444',
         'error_hover': '#dc2626',
-        'info': '#3b82f6',
-        'info_hover': '#2563eb',
+        # No info/blue colors - use orange instead
     }
-    
-    # Dark mode theme colors
+
+    # Dark mode theme colors (main theme)
     DARK_MODE = {
-        'background': '#1a1a2e',
-        'surface': '#16213e',
-        'surface_hover': '#0f3460',
-        'text_primary': '#ffffff',
-        'text_secondary': '#e0e0e0',
-        'text_tertiary': '#a3a3a3',
-        'border': '#404040',
-        'accent': '#a78bfa',
-        'accent_hover': '#8b5cf6',
+        'background': '#050810',      # Main background (very dark - almost black)
+        'sidebar': '#020408',          # Sidebar (darkest)
+        'surface': '#0a0e1a',          # Cards/content surfaces (lighter than background)
+        'surface_hover': '#12161f',    # Card hover state
+        'text_primary': '#ffffff',     # Pure white
+        'text_secondary': '#e0e0e0',   # Off-white
+        'text_tertiary': '#a3a3a3',    # Muted gray
+        'border': '#2a2f3a',           # Very dark border
+        'accent': '#fbbf24',           # Orange accent
+        'accent_hover': '#f59e0b',     # Darker orange hover
     }
     
-    # Light mode theme colors
+    # Light mode theme colors (minimal palette)
     LIGHT_MODE = {
         'background': '#ffffff',
-        'surface': '#f5f5f5',
-        'surface_hover': '#e5e5e5',
-        'text_primary': '#171717',
-        'text_secondary': '#404040',
-        'text_tertiary': '#737373',
-        'border': '#d4d4d4',
-        'accent': '#9333ea',
-        'accent_hover': '#7e22ce',
+        'surface': '#f8f9fa',
+        'surface_hover': '#e9ecef',
+        'text_primary': '#0a0e1a',
+        'text_secondary': '#495057',
+        'text_tertiary': '#6c757d',
+        'border': '#dee2e6',
+        'accent': '#fbbf24',       # Orange accent
+        'accent_hover': '#f59e0b', # Darker orange hover
     }
     
     # Glassmorphism transparency levels
@@ -100,8 +102,8 @@ class ColorPalette:
     
     @classmethod
     def get_semantic(cls, color_type: str) -> str:
-        """Get semantic color (success, warning, error, info)"""
-        return cls.SEMANTIC.get(color_type, cls.SEMANTIC['info'])
+        """Get semantic color (success, warning, error)"""
+        return cls.SEMANTIC.get(color_type, cls.SEMANTIC['warning'])
     
     @classmethod
     def get_theme_color(cls, color_name: str, mode: str = 'dark') -> str:

@@ -7,6 +7,7 @@ Allows users to add, edit, and delete custom words with optional phonetic hints.
 
 import json
 import os
+import threading
 from typing import List, Dict, Optional
 from datetime import datetime
 
@@ -24,10 +25,12 @@ class DictionaryManager:
         self.data_dir = data_dir
         self.dictionary_file = os.path.join(data_dir, "dictionary.json")
         self.entries = []
-        
+        self._save_lock = threading.Lock()  # Prevent concurrent writes
+        self._pending_save = None  # Track pending save thread
+
         # Create data directory if it doesn't exist
         os.makedirs(data_dir, exist_ok=True)
-        
+
         # Load existing dictionary
         self.load_dictionary()
     
@@ -52,21 +55,55 @@ class DictionaryManager:
             self.entries = []
             return []
     
-    def save_dictionary(self) -> bool:
+    def save_dictionary(self, async_mode: bool = True) -> bool:
         """
         Save dictionary to JSON file
-        
+
+        Args:
+            async_mode: If True, save in background thread (default). If False, save synchronously.
+
         Returns:
             True if successful, False otherwise
         """
+        if async_mode:
+            self._save_dictionary_async()
+        else:
+            return self._save_dictionary_sync()
+        return True
+
+    def _save_dictionary_sync(self) -> bool:
+        """Synchronous save - blocks until complete"""
         try:
-            with open(self.dictionary_file, 'w', encoding='utf-8') as f:
-                json.dump(self.entries, f, indent=2, ensure_ascii=False)
+            with self._save_lock:
+                with open(self.dictionary_file, 'w', encoding='utf-8') as f:
+                    json.dump(self.entries, f, indent=2, ensure_ascii=False)
             print(f"Saved {len(self.entries)} dictionary entries")
             return True
         except Exception as e:
             print(f"Error saving dictionary: {e}")
             return False
+
+    def _save_dictionary_async(self):
+        """Asynchronous save - runs in background thread"""
+        # Cancel any pending save
+        if self._pending_save and self._pending_save.is_alive():
+            # Let the previous save complete, then start new one
+            pass
+
+        # Create a copy of entries to save (prevent race conditions)
+        entries_copy = self.entries.copy()
+
+        def save_worker():
+            try:
+                with self._save_lock:
+                    with open(self.dictionary_file, 'w', encoding='utf-8') as f:
+                        json.dump(entries_copy, f, indent=2, ensure_ascii=False)
+                print(f"Saved {len(entries_copy)} dictionary entries (async)")
+            except Exception as e:
+                print(f"Error saving dictionary (async): {e}")
+
+        self._pending_save = threading.Thread(target=save_worker, daemon=True)
+        self._pending_save.start()
     
     def add_entry(self, word: str, replacement: str = None, 
                   phonetic: str = None, case_sensitive: bool = False) -> Optional[Dict]:

@@ -19,25 +19,16 @@ class ThemeManager:
         "system": "system"
     }
     
-    # Define color schemes
+    # Define color schemes (minimal palette - orange and green only)
     COLOR_SCHEMES = {
-        "purple": {
-            "name": "Purple (Default)",
-            "primary": ("#8b5cf6", "#7c3aed"),
-            "primary_hover": ("#7c3aed", "#6d28d9"),
+        "orange": {
+            "name": "Orange Sunset (Default)",
+            "primary": ("#fbbf24", "#f59e0b"),
+            "primary_hover": ("#f59e0b", "#ea580c"),
             "success": "#4ade80",
             "warning": "#fbbf24",
             "error": "#ef4444",
             "ctk_theme": "blue"  # CustomTkinter base theme
-        },
-        "blue": {
-            "name": "Ocean Blue",
-            "primary": ("#3b82f6", "#2563eb"),
-            "primary_hover": ("#2563eb", "#1d4ed8"),
-            "success": "#10b981",
-            "warning": "#f59e0b",
-            "error": "#ef4444",
-            "ctk_theme": "blue"
         },
         "green": {
             "name": "Forest Green",
@@ -47,15 +38,6 @@ class ThemeManager:
             "warning": "#fbbf24",
             "error": "#ef4444",
             "ctk_theme": "green"
-        },
-        "dark-blue": {
-            "name": "Dark Blue",
-            "primary": ("#1e40af", "#1e3a8a"),
-            "primary_hover": ("#1e3a8a", "#1e3a8a"),
-            "success": "#10b981",
-            "warning": "#f59e0b",
-            "error": "#ef4444",
-            "ctk_theme": "dark-blue"
         }
     }
     
@@ -68,7 +50,7 @@ class ThemeManager:
         """
         self.settings_manager = settings_manager
         self.current_theme = self.settings_manager.get_setting("appearance_mode", "dark")
-        self.current_color_scheme = self.settings_manager.get_setting("color_scheme", "purple")
+        self.current_color_scheme = self.settings_manager.get_setting("color_scheme", "orange")
         
         # Apply saved theme on initialization
         self.apply_theme(self.current_theme)
@@ -125,7 +107,7 @@ class ThemeManager:
         if scheme_name is None:
             scheme_name = self.current_color_scheme
         
-        return self.COLOR_SCHEMES.get(scheme_name, self.COLOR_SCHEMES["purple"])
+        return self.COLOR_SCHEMES.get(scheme_name, self.COLOR_SCHEMES["orange"])
     
     def get_available_themes(self):
         """Get list of available theme names."""

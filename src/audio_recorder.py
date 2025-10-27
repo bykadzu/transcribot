@@ -18,6 +18,7 @@ class AudioRecorder:
         self.audio_data = []
         self.stream = None
         self.temp_dir = tempfile.gettempdir()
+        self.visualization_callback = None  # Callback for real-time visualization
         
     def get_input_devices(self):
         """Get list of available input devices"""
@@ -57,9 +58,16 @@ class AudioRecorder:
         """Callback for audio stream"""
         if status:
             print(f"Audio callback status: {status}")
-        
+
         if self.recording:
             self.audio_data.append(indata.copy())
+
+            # Call visualization callback if set (for real-time waveform)
+            if self.visualization_callback:
+                try:
+                    self.visualization_callback(indata.copy())
+                except Exception as e:
+                    print(f"Error in visualization callback: {e}")
     
     def start_recording(self):
         """Start recording audio"""

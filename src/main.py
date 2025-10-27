@@ -31,6 +31,8 @@ from log_viewer import LogViewerDialog
 from tray_manager import TrayManager
 from hotkey_manager import HotkeyManager
 from ai_provider_manager import AIProviderManager
+from recording_overlay import QuickInsertOverlay
+from quick_insert_manager import QuickInsertManager
 from platform_utils import (
     is_macos, is_windows, is_linux, 
     get_platform_specific_settings,
@@ -88,6 +90,16 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.hotkey_manager = HotkeyManager(self, self.settings_manager, self.logger)
         self.ai_provider_manager = AIProviderManager(self.settings_manager)
 
+        # Initialize quick insert overlay and manager
+        self.quick_insert_overlay = QuickInsertOverlay(self, self.settings_manager)
+        self.quick_insert_manager = QuickInsertManager(
+            self,
+            self.settings_manager,
+            self.audio_recorder,
+            self.transcription_engine,
+            self.quick_insert_overlay
+        )
+
         self.logger.info("All managers initialized successfully")
         
         # Design system managers (from EnhancedThemeManager)
@@ -104,7 +116,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.current_segments = []  # Store timestamped segments for subtitle export
         self.recording_start_time = None
         self.is_key_held = False  # Track if shortcut key is being held
-        self.streaming_enabled = True  # Enable streaming transcription by default
+        self.streaming_enabled = False  # Streaming transcription disabled by default for better performance
         self.partial_transcription = ""  # Store partial streaming results
         self.is_dragging_over = False  # Track if files are being dragged over the window
         
@@ -117,6 +129,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.batch_files = []
         self.batch_current_index = 0
         self.batch_results = []
+
+        # Debounce timers for search fields (performance optimization)
+        self._history_search_debounce_id = None
+        self._dict_search_debounce_id = None
 
         # Supported audio file extensions
         self.SUPPORTED_AUDIO_FORMATS = {'.wav', '.mp3', '.m4a', '.flac', '.ogg', '.wma', '.aac'}
@@ -316,8 +332,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             corner_radius=70,
             font=ctk.CTkFont(size=48),
             command=self.toggle_recording,
-            fg_color=("#a78bfa", "#8b5cf6"),  # Modern purple gradient
-            hover_color=("#8b5cf6", "#7c3aed"),
+            fg_color=("#fbbf24", "#f59e0b"),  # Modern yellow-orange gradient
+            hover_color=("#f59e0b", "#ea580c"),
             border_width=0
         )
         
@@ -398,7 +414,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         self.transcription_text.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self.transcription_text.insert("1.0", "Your transcription will appear here...")
-        self.transcription_text.configure(state="disabled")
+        # Transcription text is now editable - users can modify the text after transcription
         
         # Action buttons with modern styling and vector icons
         # Compact design with icons and small text labels
@@ -448,8 +464,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=44,
             height=44,
             font=ctk.CTkFont(size=18),
-            fg_color="gray",
-            hover_color="darkgray",
+            fg_color=("#f8f9fa", "#0a0e1a"),
+            hover_color=("#e9ecef", "#12161f"),
             state="disabled"
         )
         self.clear_button.pack()
@@ -466,8 +482,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=44,
             height=44,
             font=ctk.CTkFont(size=18),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce"),
+            fg_color=("#f59e0b", "#ea580c"),
+            hover_color=("#ea580c", "#c2410c"),
             state="disabled"
         )
         self.magic_wand_button.pack()
@@ -484,8 +500,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=44,
             height=44,
             font=ctk.CTkFont(size=18),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         )
         self.import_button.pack()
         ctk.CTkLabel(import_container, text="Import", font=ctk.CTkFont(size=9), text_color="#888").pack()
@@ -539,11 +555,11 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             border_color=self.theme_manager.get_color('accent')
         )
         
-        # Apply modern purple gradient background
+        # Apply modern yellow-orange gradient background
         self.drag_overlay.configure(
-            fg_color=("#a78bfa", "#8b5cf6"),
+            fg_color=("#fbbf24", "#f59e0b"),
             border_width=3,
-            border_color=("#c4b5fd", "#a78bfa")
+            border_color=("#fcd34d", "#fbbf24")
         )
 
         # Overlay content
@@ -587,7 +603,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             overlay_content,
             text="Supported: WAV, MP3, M4A, FLAC, OGG, WMA, AAC",
             font=self.typography_manager.get_font('body'),
-            text_color=("#f3e8ff", "#e9d5ff")  # Light purple
+            text_color=("#fef3c7", "#fde68a")  # Light yellow-orange
         )
         formats_label.pack(pady=5)
 
@@ -890,8 +906,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=140,
             height=40,
             font=ctk.CTkFont(size=14, weight="bold"),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         )
         confirm_btn.pack(side="left", padx=10)
 
@@ -903,7 +919,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=140,
             height=40,
             font=ctk.CTkFont(size=14),
-            fg_color="gray",
+            fg_color=("#f8f9fa", "#0a0e1a"),
             hover_color="darkgray"
         )
         cancel_btn.pack(side="left", padx=10)
@@ -1034,17 +1050,19 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         try:
             # Use VAD setting from preferences
             use_vad = self.settings_manager.get_setting("use_vad", True)
-            
+
             # Use speaker diarization settings
             use_diarization = self.settings_manager.get_setting("enable_diarization", False)
             num_speakers = self.settings_manager.get_setting("num_speakers", None)
+            hf_token = self.settings_manager.get_setting("huggingface_token", "")
 
             # Perform transcription
             result = self.transcription_engine.transcribe(
-                file_path, 
+                file_path,
                 use_vad=use_vad,
                 use_diarization=use_diarization,
-                num_speakers=num_speakers
+                num_speakers=num_speakers,
+                hf_token=hf_token if hf_token else None
             )
 
             if result and 'text' in result:
@@ -1283,8 +1301,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=160,
             height=40,
             font=ctk.CTkFont(size=14, weight="bold"),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         )
         confirm_btn.pack(side="left", padx=10)
         
@@ -1296,7 +1314,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=140,
             height=40,
             font=ctk.CTkFont(size=14),
-            fg_color="gray",
+            fg_color=("#f8f9fa", "#0a0e1a"),
             hover_color="darkgray"
         )
         cancel_btn.pack(side="left", padx=10)
@@ -1547,7 +1565,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             height=40
         )
         self.history_search_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        self.history_search_entry.bind("<KeyRelease>", lambda e: self.refresh_history())
+        self.history_search_entry.bind("<KeyRelease>", lambda e: self.debounced_refresh_history())
         
         # Clear search button with icon
         try:
@@ -1790,7 +1808,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             height=38
         )
         self.dict_search_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        self.dict_search_entry.bind("<KeyRelease>", lambda e: self.refresh_dictionary())
+        self.dict_search_entry.bind("<KeyRelease>", lambda e: self.debounced_refresh_dictionary())
         
         # Sort dropdown
         sort_label = ctk.CTkLabel(
@@ -1810,8 +1828,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             height=38,
             font=self.typography_manager.get_font("body"),
             fg_color=("#2a2a3e", "#1a1a2e"),
-            button_color=("#8d64ec", "#7e44e1"),
-            button_hover_color=("#7e44e1", "#6f32ce")
+            button_color=("#f59e0b", "#ea580c"),
+            button_hover_color=("#ea580c", "#c2410c")
         )
         sort_menu.pack(side="left")
         
@@ -1831,7 +1849,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         action_frame.pack(fill="x", padx=20, pady=(0, 20))
         
         # Export button with icon
-        export_icon = self.icon_manager.get_icon("upload", size=16, color="#8d64ec")
+        export_icon = self.icon_manager.get_icon("upload", size=16, color="#f59e0b")
         export_btn = ModernButton(
             action_frame,
             text="Export Dictionary",
@@ -1842,7 +1860,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         
         # Import button with icon
-        import_icon = self.icon_manager.get_icon("download", size=16, color="#8d64ec")
+        import_icon = self.icon_manager.get_icon("download", size=16, color="#f59e0b")
         import_btn = ModernButton(
             action_frame,
             text="Import Dictionary",
@@ -2055,37 +2073,26 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         self.replace_all_button.pack(side="left", padx=5)
 
-        # AI Prompts section
-        prompts_frame = ctk.CTkFrame(self.edit_panel)
+        # AI Prompts section - Modern minimal design
+        prompts_frame = ctk.CTkFrame(
+            self.edit_panel,
+            fg_color=("#f8f9fa", "#0a0e1a"),
+            corner_radius=12
+        )
         prompts_frame.pack(fill="x", padx=20, pady=(0, 10))
 
+        # Compact header with emoji
         prompts_header = ctk.CTkLabel(
             prompts_frame,
             text="✨ AI Prompts",
-            font=ctk.CTkFont(size=14, weight="bold")
+            font=ctk.CTkFont(size=13, weight="bold"),
+            anchor="w"
         )
-        prompts_header.pack(padx=15, pady=(15, 10), anchor="w")
+        prompts_header.pack(padx=20, pady=(15, 8), anchor="w")
 
-        # Info label
-        info_label = ctk.CTkLabel(
-            prompts_frame,
-            text="Apply AI transformations to your text with custom prompts",
-            font=ctk.CTkFont(size=11),
-            text_color="#888"
-        )
-        info_label.pack(padx=15, pady=(0, 10), anchor="w")
-
-        # Prompts controls row 1 - Dropdown
-        prompts_row1 = ctk.CTkFrame(prompts_frame, fg_color="transparent")
-        prompts_row1.pack(fill="x", padx=15, pady=(0, 10))
-
-        # Prompt selection dropdown
-        ctk.CTkLabel(
-            prompts_row1,
-            text="Select Prompt:",
-            font=ctk.CTkFont(size=12),
-            width=100
-        ).pack(side="left", padx=(0, 10))
+        # Single row layout - more compact
+        prompts_controls = ctk.CTkFrame(prompts_frame, fg_color="transparent")
+        prompts_controls.pack(fill="x", padx=20, pady=(0, 12))
 
         # Define prompt templates
         self.prompt_templates = {
@@ -2103,63 +2110,57 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             "Custom": ""
         }
 
+        # Dropdown (no label, cleaner)
         self.ai_prompt_combo = ctk.CTkComboBox(
-            prompts_row1,
+            prompts_controls,
             values=list(self.prompt_templates.keys()),
-            width=250,
+            width=200,
+            height=36,
             font=ctk.CTkFont(size=12),
-            command=self.on_prompt_template_change
+            command=self.on_prompt_template_change,
+            button_color=("#f59e0b", "#ea580c"),
+            button_hover_color=("#ea580c", "#c2410c"),
+            border_color=("#f59e0b", "#ea580c")
         )
         self.ai_prompt_combo.set("Fix Grammar & Punctuation")
-        self.ai_prompt_combo.pack(side="left", padx=5)
+        self.ai_prompt_combo.pack(side="left", padx=(0, 8))
 
-        # Prompts controls row 2 - Text field and Apply button
-        prompts_row2 = ctk.CTkFrame(prompts_frame, fg_color="transparent")
-        prompts_row2.pack(fill="x", padx=15, pady=(0, 10))
-
-        ctk.CTkLabel(
-            prompts_row2,
-            text="Prompt Text:",
-            font=ctk.CTkFont(size=12),
-            width=100
-        ).pack(side="left", padx=(0, 10))
-
-        # Prompt text entry
+        # Prompt text entry (flexible width)
         self.ai_prompt_text = ctk.CTkEntry(
-            prompts_row2,
-            placeholder_text="Enter custom prompt or select from dropdown...",
+            prompts_controls,
+            placeholder_text="Or type a custom prompt...",
             font=ctk.CTkFont(size=12),
-            height=32
+            height=36,
+            border_color=("gray70", "#2a2f3a")
         )
-        self.ai_prompt_text.pack(side="left", fill="x", expand=True, padx=5)
-        
+        self.ai_prompt_text.pack(side="left", fill="x", expand=True, padx=(0, 8))
+
         # Set initial prompt text
         self.ai_prompt_text.insert(0, self.prompt_templates["Fix Grammar & Punctuation"])
 
-        # Apply button
+        # Apply button with modern orange gradient
         self.apply_prompt_button = ctk.CTkButton(
-            prompts_row2,
-            text="Apply",
+            prompts_controls,
+            text="✨ Apply",
             command=self.apply_ai_prompt,
-            width=100,
-            height=32,
+            width=110,
+            height=36,
             font=ctk.CTkFont(size=12, weight="bold"),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c"),
+            corner_radius=8
         )
-        self.apply_prompt_button.pack(side="left", padx=5)
+        self.apply_prompt_button.pack(side="left")
 
-        # Status label row
-        prompts_row3 = ctk.CTkFrame(prompts_frame, fg_color="transparent")
-        prompts_row3.pack(fill="x", padx=15, pady=(0, 15))
-
+        # Status label (inline, below)
         self.prompt_status_label = ctk.CTkLabel(
-            prompts_row3,
+            prompts_frame,
             text="",
             font=ctk.CTkFont(size=11),
-            text_color="#888"
+            text_color=("#666", "#999"),
+            anchor="w"
         )
-        self.prompt_status_label.pack(side="left", padx=(110, 0))
+        self.prompt_status_label.pack(padx=20, pady=(0, 12), anchor="w")
 
         # Action buttons (responsive)
         action_frame = ctk.CTkFrame(self.edit_panel, fg_color="transparent")
@@ -2191,8 +2192,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=44,
             height=44,
             font=ctk.CTkFont(size=18),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         )
         self.editor_save_button.pack()
         ctk.CTkLabel(save_container, text="Save", font=ctk.CTkFont(size=9), text_color="#888").pack()
@@ -2223,7 +2224,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=44,
             height=44,
             font=ctk.CTkFont(size=18),
-            fg_color="gray",
+            fg_color=("#f8f9fa", "#0a0e1a"),
             hover_color="darkgray"
         )
         self.editor_clear_button.pack()
@@ -2240,8 +2241,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=44,
             height=44,
             font=ctk.CTkFont(size=18),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         )
         self.editor_magic_wand_button.pack()
         ctk.CTkLabel(magic_container, text="Enhance", font=ctk.CTkFont(size=9), text_color="#888").pack()
@@ -2326,7 +2327,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
             # Highlight the found text
             self.editor_textbox.tag_add("highlight", pos, end_pos)
-            self.editor_textbox.tag_config("highlight", background="#8d64ec", foreground="white")
+            self.editor_textbox.tag_config("highlight", background="#f59e0b", foreground="white")
 
             # Scroll to the found text
             self.editor_textbox.see(pos)
@@ -2341,7 +2342,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             if pos:
                 end_pos = f"{pos}+{len(search_term)}c"
                 self.editor_textbox.tag_add("highlight", pos, end_pos)
-                self.editor_textbox.tag_config("highlight", background="#8d64ec", foreground="white")
+                self.editor_textbox.tag_config("highlight", background="#f59e0b", foreground="white")
                 self.editor_textbox.see(pos)
                 self.find_position = end_pos
 
@@ -2367,7 +2368,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
             # Highlight the found text
             self.editor_textbox.tag_add("highlight", pos, end_pos)
-            self.editor_textbox.tag_config("highlight", background="#8d64ec", foreground="white")
+            self.editor_textbox.tag_config("highlight", background="#f59e0b", foreground="white")
 
             # Scroll to the found text
             self.editor_textbox.see(pos)
@@ -2382,7 +2383,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             if pos:
                 end_pos = f"{pos}+{len(search_term)}c"
                 self.editor_textbox.tag_add("highlight", pos, end_pos)
-                self.editor_textbox.tag_config("highlight", background="#8d64ec", foreground="white")
+                self.editor_textbox.tag_config("highlight", background="#f59e0b", foreground="white")
                 self.editor_textbox.see(pos)
                 self.find_position = pos
 
@@ -2686,8 +2687,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 command=lambda t=text_content: load_entry(t),
                 width=80,
                 height=28,
-                fg_color=("#8d64ec", "#7e44e1"),
-                hover_color=("#7e44e1", "#6f32ce")
+                fg_color=("#fbbf24", "#f59e0b"),
+                hover_color=("#f59e0b", "#ea580c")
             )
             load_btn.pack(anchor="e", padx=10, pady=(0, 10))
 
@@ -2697,7 +2698,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             text="Cancel",
             command=dialog.destroy,
             width=100,
-            fg_color="gray",
+            fg_color=("#f8f9fa", "#0a0e1a"),
             hover_color="darkgray"
         )
         close_btn.pack(pady=(0, 20))
@@ -2752,7 +2753,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.apply_prompt_button.configure(state="disabled")
         
         # Show processing message
-        self.prompt_status_label.configure(text="Processing...", text_color="#a78bfa")
+        self.prompt_status_label.configure(text="Processing...", text_color="#fbbf24")
         
         # Run AI prompt in background thread
         threading.Thread(
@@ -2771,7 +2772,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             result = self.ai_provider_manager.enhance_text(
                 custom_prompt,
                 provider,
-                progress_callback=lambda msg: self.after(0, lambda: self.prompt_status_label.configure(text=msg, text_color="#a78bfa"))
+                progress_callback=lambda msg: self.after(0, lambda: self.prompt_status_label.configure(text=msg, text_color="#fbbf24"))
             )
             
             # Update UI on main thread
@@ -2862,7 +2863,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 dialog.destroy()
                 self.editor_original_text = text
                 self.apply_prompt_button.configure(state="disabled")
-                self.prompt_status_label.configure(text="Processing...", text_color="#a78bfa")
+                self.prompt_status_label.configure(text="Processing...", text_color="#fbbf24")
                 threading.Thread(
                     target=self._apply_ai_prompt_thread,
                     args=(text, provider, instruction),
@@ -2874,8 +2875,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             text="Apply",
             command=apply_custom,
             width=100,
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         ).pack(side="left", padx=5)
         
         ctk.CTkButton(
@@ -2883,7 +2884,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             text="Cancel",
             command=dialog.destroy,
             width=100,
-            fg_color="gray"
+            fg_color=("#f8f9fa", "#0a0e1a")
         ).pack(side="left", padx=5)
         confidence = word_data['confidence']
         suggestions = self.correction_manager.get_suggestions(word, max_suggestions=5)
@@ -2977,7 +2978,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             text="Keep Original",
             command=lambda: self.suggestion_popup.destroy() if self.suggestion_popup else None,
             width=150,
-            fg_color="gray",
+            fg_color=("#f8f9fa", "#0a0e1a"),
             hover_color="darkgray"
         )
         keep_btn.pack(pady=(0, 15))
@@ -3135,7 +3136,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Model selection
         model_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
         model_frame.pack(fill="x", padx=20, pady=12)
-        
+
         ctk.CTkLabel(model_frame, text="Model:", width=150).pack(side="left")
         self.model_combo = ModernComboBox(
             model_frame,
@@ -3145,7 +3146,44 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         self.model_combo.set(self.settings_manager.get_setting("model", "base"))
         self.model_combo.pack(side="left", padx=10)
-        
+
+        # Model info label
+        model_info = ctk.CTkLabel(
+            model_frame,
+            text="(Local only - Cloud uses large-v2)",
+            font=("Inter", 11),
+            text_color="#888888"
+        )
+        model_info.pack(side="left", padx=10)
+
+        # Whisper Mode selection (Local vs Cloud)
+        whisper_mode_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
+        whisper_mode_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(whisper_mode_frame, text="Transcription Mode:", width=150).pack(side="left")
+        self.whisper_mode_combo = ModernComboBox(
+            whisper_mode_frame,
+            values=["local", "cloud"],
+            width=200,
+            command=self.on_whisper_mode_change
+        )
+        current_mode = self.settings_manager.get_setting("whisper_mode", "local")
+        self.whisper_mode_combo.set(current_mode)
+        self.whisper_mode_combo.pack(side="left", padx=10)
+
+        # Disable model selection if cloud mode is active
+        if current_mode == "cloud":
+            self.model_combo.configure(state="disabled")
+
+        # Info label for cloud mode
+        mode_info = ctk.CTkLabel(
+            whisper_mode_frame,
+            text="(Cloud: Faster, requires OpenAI API key)",
+            font=("Inter", 11),
+            text_color="#888888"
+        )
+        mode_info.pack(side="left", padx=10)
+
         # Auto-save toggle
         autosave_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
         autosave_frame.pack(fill="x", padx=20, pady=12)
@@ -3225,7 +3263,37 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         if self.settings_manager.get_setting("enable_diarization", False):
             self.diarization_switch.select()
         self.diarization_switch.pack(side="left", padx=10)
-        
+
+        # HuggingFace token (required for diarization)
+        hf_token_frame = ctk.CTkFrame(speaker_section, fg_color="transparent")
+        hf_token_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(hf_token_frame, text="HuggingFace Token:", width=150).pack(side="left")
+        self.hf_token_entry = ctk.CTkEntry(
+            hf_token_frame,
+            width=300,
+            placeholder_text="hf_...",
+            show="*"
+        )
+        self.hf_token_entry.insert(0, self.settings_manager.get_setting("huggingface_token", ""))
+        self.hf_token_entry.pack(side="left", padx=10)
+
+        ctk.CTkButton(
+            hf_token_frame,
+            text="Save",
+            width=80,
+            command=lambda: self.save_hf_token(self.hf_token_entry.get())
+        ).pack(side="left", padx=5)
+
+        # Info label for HuggingFace token
+        hf_info_label = ctk.CTkLabel(
+            hf_token_frame,
+            text="Get token at huggingface.co/settings/tokens",
+            font=("Segoe UI", 10),
+            text_color="#888888"
+        )
+        hf_info_label.pack(side="left", padx=10)
+
         # Number of speakers
         num_speakers_frame = ctk.CTkFrame(speaker_section, fg_color="transparent")
         num_speakers_frame.pack(fill="x", padx=20, pady=12)
@@ -3403,6 +3471,113 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         hotkey_info.pack(anchor="w", padx=20, pady=(5, 20))
 
+        # Quick Insert Settings
+        quick_insert_section = ModernCard(settings_scroll, elevation='medium')
+        quick_insert_section.pack(fill="x", pady=(0, 16))
+
+        ctk.CTkLabel(
+            quick_insert_section,
+            text="Quick Insert Mode",
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
+
+        # Quick insert description
+        quick_insert_desc = ctk.CTkLabel(
+            quick_insert_section,
+            text="Press a global shortcut to record from anywhere and automatically insert transcribed text into your active application",
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0",
+            wraplength=600,
+            justify="left"
+        )
+        quick_insert_desc.pack(anchor="w", padx=20, pady=(0, 16))
+
+        # Enable quick insert
+        quick_insert_enable_frame = ctk.CTkFrame(quick_insert_section, fg_color="transparent")
+        quick_insert_enable_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(quick_insert_enable_frame, text="Enable Quick Insert:", width=150).pack(side="left")
+        self.quick_insert_switch = ModernSwitch(
+            quick_insert_enable_frame,
+            text="Enable quick insert with popup overlay (Ctrl+Shift+Space)",
+            command=self.on_quick_insert_toggle
+        )
+        if self.settings_manager.get_setting("enable_quick_insert", True):
+            self.quick_insert_switch.select()
+        self.quick_insert_switch.pack(side="left", padx=10)
+
+        # Quick insert mode (toggle vs hold)
+        quick_insert_mode_frame = ctk.CTkFrame(quick_insert_section, fg_color="transparent")
+        quick_insert_mode_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(quick_insert_mode_frame, text="Quick Insert Mode:", width=150).pack(side="left")
+        self.quick_insert_mode_combo = ModernComboBox(
+            quick_insert_mode_frame,
+            values=["Toggle (Press once to start/stop)", "Hold (Hold key to record)"],
+            width=300,
+            command=self.on_quick_insert_mode_change
+        )
+        current_qi_mode = self.settings_manager.get_setting("quick_insert_mode", "toggle")
+        qi_mode_display = "Toggle (Press once to start/stop)" if current_qi_mode == "toggle" else "Hold (Hold key to record)"
+        self.quick_insert_mode_combo.set(qi_mode_display)
+        self.quick_insert_mode_combo.pack(side="left", padx=10)
+
+        # Text insertion method
+        insert_method_frame = ctk.CTkFrame(quick_insert_section, fg_color="transparent")
+        insert_method_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(insert_method_frame, text="Insertion Method:", width=150).pack(side="left")
+        self.insert_method_combo = ModernComboBox(
+            insert_method_frame,
+            values=["Type (Simulate typing)", "Paste (Clipboard paste)"],
+            width=300,
+            command=self.on_insert_method_change
+        )
+        current_method = self.settings_manager.get_setting("quick_insert_method", "type")
+        method_display = "Type (Simulate typing)" if current_method == "type" else "Paste (Clipboard paste)"
+        self.insert_method_combo.set(method_display)
+        self.insert_method_combo.pack(side="left", padx=10)
+
+        # Show recording overlay toggle
+        show_overlay_frame = ctk.CTkFrame(quick_insert_section, fg_color="transparent")
+        show_overlay_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(show_overlay_frame, text="Recording Overlay:", width=150).pack(side="left")
+        self.show_overlay_switch = ModernSwitch(
+            show_overlay_frame,
+            text="Show glass UI with audio visualization",
+            command=self.on_show_overlay_change
+        )
+        if self.settings_manager.get_setting("show_recording_overlay", True):
+            self.show_overlay_switch.select()
+        self.show_overlay_switch.pack(side="left", padx=10)
+
+        # Overlay position
+        overlay_position_frame = ctk.CTkFrame(quick_insert_section, fg_color="transparent")
+        overlay_position_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(overlay_position_frame, text="Overlay Position:", width=150).pack(side="left")
+        self.overlay_position_combo = ModernComboBox(
+            overlay_position_frame,
+            values=["Top", "Center", "Bottom"],
+            width=200,
+            command=self.on_overlay_position_change
+        )
+        current_position = self.settings_manager.get_setting("overlay_position", "bottom")
+        self.overlay_position_combo.set(current_position.capitalize())
+        self.overlay_position_combo.pack(side="left", padx=10)
+
+        # Quick insert info
+        quick_insert_info = ctk.CTkLabel(
+            quick_insert_section,
+            text="💡 Works in any application - terminal, browser, text editor, etc. Press Ctrl+Shift+Space to record from anywhere!",
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0",
+            wraplength=600,
+            justify="left"
+        )
+        quick_insert_info.pack(anchor="w", padx=20, pady=(5, 20))
+
         # Appearance Settings
         appearance_section = ModernCard(settings_scroll, elevation='medium')
         appearance_section.pack(fill="x", pady=(0, 16))
@@ -3440,25 +3615,23 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         theme_cards_frame = ctk.CTkFrame(appearance_section, fg_color="transparent")
         theme_cards_frame.pack(fill="x", padx=20, pady=(0, 12))
         
-        # Define theme options with colors
+        # Define theme options with colors (minimal palette)
         theme_options = [
-            ("purple", "Purple", "#a78bfa"),
-            ("blue", "Ocean Blue", "#3b82f6"),
-            ("green", "Forest Green", "#10b981"),
-            ("dark-blue", "Dark Blue", "#1e40af")
+            ("orange", "Orange Sunset", "#fbbf24"),
+            ("green", "Forest Green", "#10b981")
         ]
         
-        current_scheme = self.settings_manager.get_setting("color_scheme", "purple")
+        current_scheme = self.settings_manager.get_setting("color_scheme", "orange")
         self.theme_card_buttons = {}
         
         for scheme_id, scheme_name, accent_color in theme_options:
             # Create theme card
             theme_card = ctk.CTkFrame(
                 theme_cards_frame,
-                fg_color=("gray85", "gray20"),
+                fg_color=("gray85", "#0a0e1a"),
                 corner_radius=10,
                 border_width=2 if scheme_id == current_scheme else 0,
-                border_color=accent_color if scheme_id == current_scheme else ("gray85", "gray20")
+                border_color=accent_color if scheme_id == current_scheme else ("gray85", "#0a0e1a")
             )
             theme_card.pack(side="left", padx=(0, 12), pady=4)
             
@@ -3467,7 +3640,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 theme_card,
                 text="",
                 fg_color="transparent",
-                hover_color=("gray75", "gray25"),
+                hover_color=("gray75", "#12161f"),
                 width=120,
                 height=80,
                 command=lambda s=scheme_id: self.on_visual_theme_select(s)
@@ -3843,8 +4016,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 height=35,
                 font=ctk.CTkFont(size=12),
                 fg_color="transparent",
-                text_color=("gray10", "gray90"),
-                hover_color=("gray70", "gray30"),
+                text_color=("#0a0e1a", "#ffffff"),
+                hover_color=("gray70", "#2a2f3a"),
                 anchor="w"
             )
             btn.pack(fill="x", pady=2)
@@ -3893,7 +4066,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             # Highlight active button
             for key, btn in self.help_topic_buttons.items():
                 if key == topic_key:
-                    btn.configure(fg_color=("gray75", "gray25"))
+                    btn.configure(fg_color=("gray75", "#12161f"))
                 else:
                     btn.configure(fg_color="transparent")
     
@@ -3963,7 +4136,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         """Create a pulsing glow effect on the recording button with modern styling"""
         if not self.is_recording:
             # Reset to default color when not recording
-            self.record_button.configure(fg_color=("#a78bfa", "#8b5cf6"))
+            self.record_button.configure(fg_color=("#fbbf24", "#f59e0b"))
             return  # Stop pulsing when not recording
 
         # Use animation manager's pulse effect
@@ -4036,7 +4209,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         if audio_file and os.path.exists(audio_file):
             self.logger.info(f"Recording saved to: {audio_file}")
             # Update UI
-            self.record_button.configure(text="🎤", fg_color=("#8d64ec", "#7e44e1"), hover_color=("#7e44e1", "#6f32ce"))
+            self.record_button.configure(text="🎤", fg_color=("#f59e0b", "#ea580c"), hover_color=("#ea580c", "#c2410c"))
             self.record_status_label.configure(text="Finalizing transcription...")
             self.status_label.configure(text="● Processing", text_color="#fbbf24")
 
@@ -4072,12 +4245,14 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             use_vad = self.settings_manager.get_setting("use_vad", True)
             use_diarization = self.settings_manager.get_setting("enable_diarization", False)
             num_speakers = self.settings_manager.get_setting("num_speakers", None)
-            
+            hf_token = self.settings_manager.get_setting("huggingface_token", "")
+
             result = self.transcription_engine.transcribe(
-                audio_file, 
+                audio_file,
                 use_vad=use_vad,
                 use_diarization=use_diarization,
-                num_speakers=num_speakers
+                num_speakers=num_speakers,
+                hf_token=hf_token if hf_token else None
             )
             
             if result and 'text' in result:
@@ -4090,11 +4265,9 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 if use_diarization and self.speaker_segments:
                     self.display_speaker_transcript()
                 else:
-                    # Regular display
-                    self.transcription_text.configure(state="normal")
+                    # Regular display (text remains editable)
                     self.transcription_text.delete("1.0", "end")
                     self.transcription_text.insert("1.0", self.current_transcription)
-                    self.transcription_text.configure(state="disabled")
 
                 # Update word count
                 self.update_word_count()
@@ -4135,6 +4308,13 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
     
     def reset_recording_ui(self):
         """Reset recording UI to ready state"""
+        # Reset record button appearance to initial state
+        self.record_button.configure(
+            text="🎤",
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
+        )
+
         self.record_status_label.configure(text="Click to start recording")
         self.status_label.configure(text="● Ready to Record", text_color="#4ade80")
         self.timer_label.configure(text="00:00")
@@ -4152,18 +4332,23 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             self.after(1000, self.update_timer)
     
     def copy_to_clipboard(self):
-        """Copy transcription to clipboard"""
-        if self.current_transcription:
+        """Copy transcription to clipboard (gets current text from textbox, including any edits)"""
+        text = self.transcription_text.get("1.0", "end-1c").strip()
+        if text and text != "Your transcription will appear here...":
             try:
                 import pyperclip
-                pyperclip.copy(self.current_transcription)
+                pyperclip.copy(text)
                 self.show_action_feedback("✓ Copied to clipboard!", "#4ade80")
             except Exception as e:
                 self.show_action_feedback(f"✗ Failed to copy: {str(e)}", "#ef4444")
+        else:
+            self.show_action_feedback("✗ No transcription to copy", "#ef4444")
     
     def enhance_with_ai(self):
         """Enhance transcription using AI (Magic Wand feature)"""
-        if not self.current_transcription:
+        # Get current text from textbox (including any user edits)
+        text = self.transcription_text.get("1.0", "end-1c").strip()
+        if not text or text == "Your transcription will appear here...":
             self.show_action_feedback("✗ No transcription to enhance", "#ef4444")
             return
         
@@ -4181,21 +4366,21 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             return
         
         # Store original text for undo
-        self.original_transcription = self.current_transcription
-        
+        self.original_transcription = text
+
         # Disable buttons during processing
         self.magic_wand_button.configure(state="disabled")
         self.copy_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.clear_button.configure(state="disabled")
-        
+
         # Show processing message
-        self.show_action_feedback("✨ Enhancing with AI...", "#a78bfa")
-        
+        self.show_action_feedback("✨ Enhancing with AI...", "#fbbf24")
+
         # Run AI enhancement in background thread
         threading.Thread(
             target=self._enhance_with_ai_thread,
-            args=(self.current_transcription, provider),
+            args=(text, provider),
             daemon=True
         ).start()
     
@@ -4204,7 +4389,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         try:
             # Progress callback to update UI
             def progress_callback(message):
-                self.after(0, lambda: self.show_action_feedback(f"✨ {message}", "#a78bfa"))
+                self.after(0, lambda: self.show_action_feedback(f"✨ {message}", "#fbbf24"))
             
             # Call AI provider
             result = self.ai_provider_manager.enhance_text(
@@ -4234,12 +4419,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         if result['success']:
             # Update transcription with enhanced text
             self.current_transcription = result['text']
-            
-            # Update UI
-            self.transcription_text.configure(state="normal")
+
+            # Update UI (text remains editable)
             self.transcription_text.delete("1.0", "end")
             self.transcription_text.insert("1.0", self.current_transcription)
-            self.transcription_text.configure(state="disabled")
             
             # Update word count
             self.update_word_count()
@@ -4260,8 +4443,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             self.logger.error(f"AI enhancement failed: {error_msg}")
     
     def export_transcription(self):
-        """Export transcription to file"""
-        if not self.current_transcription:
+        """Export transcription to file (uses current text from textbox, including edits)"""
+        # Get current text from textbox (including any user edits)
+        text = self.transcription_text.get("1.0", "end-1c").strip()
+        if not text or text == "Your transcription will appear here...":
             self.show_action_feedback("✗ No transcription to export", "#ef4444")
             return
 
@@ -4296,7 +4481,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             if extension == ".json":
                 import json
                 data = {
-                    "text": self.current_transcription,
+                    "text": text,
                     "timestamp": datetime.now().isoformat(),
                     "language": self.settings_manager.get_setting("language", "English")
                 }
@@ -4308,7 +4493,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                     f.write(f"**Date:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
                     f.write(f"**Language:** {self.settings_manager.get_setting('language', 'English')}\n\n")
                     f.write(f"---\n\n")
-                    f.write(self.current_transcription)
+                    f.write(text)
             elif extension == ".docx":
                 from docx import Document
                 from docx.shared import Pt, RGBColor
@@ -4339,7 +4524,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                     doc.add_paragraph('_' * 50)
 
                 # Add transcription content
-                content_para = doc.add_paragraph(self.current_transcription)
+                content_para = doc.add_paragraph(text)
                 content_para.style = 'Normal'
                 for run in content_para.runs:
                     run.font.size = Pt(12)
@@ -4422,7 +4607,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
                 # Add transcription content
                 # Split into paragraphs and handle line breaks
-                paragraphs = self.current_transcription.split('\n')
+                paragraphs = text.split('\n')
                 for para_text in paragraphs:
                     if para_text.strip():
                         # Escape special characters for reportlab
@@ -4451,7 +4636,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                         f.write(f"Transcription - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
                         f.write(f"Language: {self.settings_manager.get_setting('language', 'English')}\n")
                         f.write("-" * 50 + "\n\n")
-                    f.write(self.current_transcription)
+                    f.write(text)
 
             # Get absolute path for display
             abs_path = os.path.abspath(filepath)
@@ -4599,7 +4784,13 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
         self.update_word_count()
         self.show_action_feedback("✓ Transcription cleared", "#fbbf24")
-    
+
+    def debounced_refresh_history(self):
+        """Debounced wrapper for refresh_history to prevent excessive widget recreation"""
+        if self._history_search_debounce_id:
+            self.after_cancel(self._history_search_debounce_id)
+        self._history_search_debounce_id = self.after(300, self.refresh_history)
+
     def refresh_history(self):
         """Refresh history list with search and filter support"""
         # Clear existing items
@@ -4644,18 +4835,19 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         if not entries:
             self.create_history_empty_state(total_entries == 0)
         else:
-            # Limit to first 50 items for performance (lazy loading)
-            max_items = 50
+            # Limit to first 20 items for better performance (optimized from 50)
+            # Virtual scrolling: only render what's likely visible (~2-3 screens worth)
+            max_items = 20
             displayed_entries = entries[:max_items]
-            
+
             for entry in displayed_entries:
                 self.create_history_item(entry)
-            
+
             # Show "load more" message if there are more items
             if len(entries) > max_items:
                 load_more_label = ctk.CTkLabel(
                     self.history_scrollable,
-                    text=f"Showing {max_items} of {len(entries)} items. Use filters to narrow results.",
+                    text=f"Showing {max_items} of {len(entries)} items. Use search/filters to find specific entries.",
                     text_color=self.theme_manager.get_color('text_secondary'),
                     font=self.typography_manager.get_font('caption')
                 )
@@ -5068,7 +5260,24 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Reload transcription engine with new model
         self.transcription_engine = TranscriptionEngine(self.settings_manager, self.dictionary_manager)
         self.show_settings_feedback(f"Model changed to {value}")
-    
+
+    def on_whisper_mode_change(self, value):
+        """Handle Whisper mode change (local vs cloud)"""
+        self.settings_manager.set_setting("whisper_mode", value)
+        mode_desc = "Cloud API (faster)" if value == "cloud" else "Local processing"
+        self.show_settings_feedback(f"Transcription mode: {mode_desc}")
+
+        # Disable/enable model selection based on mode
+        if value == "cloud":
+            # Cloud API only has one model (whisper-1 = large-v2)
+            self.model_combo.configure(state="disabled")
+            api_key = self.settings_manager.get_setting("ai_openai_api_key", "")
+            if not api_key or api_key.strip() == "":
+                self.show_settings_feedback("⚠ OpenAI API key required for cloud mode. Configure in AI Settings.")
+        else:
+            # Local mode allows model selection
+            self.model_combo.configure(state="normal")
+
     def on_autosave_change(self):
         value = self.autosave_switch.get() == 1
         self.settings_manager.set_setting("autosave", value)
@@ -5146,10 +5355,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         """Handle color scheme change"""
         # Map display names to scheme keys
         scheme_map = {
-            "Purple (Default)": "purple",
-            "Ocean Blue": "blue",
-            "Forest Green": "green",
-            "Dark Blue": "dark-blue"
+            "Orange Sunset": "orange",
+            "Forest Green": "green"
         }
     
     def on_ai_provider_change(self, value):
@@ -5195,12 +5402,18 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         provider_name = self.ai_provider_manager.PROVIDERS.get(provider, {}).get('name', provider)
         self.show_settings_feedback(f"✓ {provider_name} API key saved")
         self.logger.info(f"API key saved for {provider}")
+
+    def save_hf_token(self, token: str):
+        """Save HuggingFace token for speaker diarization"""
+        self.settings_manager.set_setting("huggingface_token", token)
+        self.show_settings_feedback("✓ HuggingFace token saved")
+        self.logger.info("HuggingFace token saved for speaker diarization")
     
     def save_lmstudio_endpoint(self, endpoint: str):
         """Save LM Studio endpoint"""
         self.settings_manager.set_setting("ai_lmstudio_endpoint", endpoint)
         self.show_settings_feedback("✓ LM Studio endpoint saved")
-        scheme_key = scheme_map.get(value, "purple")
+        scheme_key = scheme_map.get(value, "orange")
         self.theme_manager.apply_color_scheme(scheme_key)
         print(f"Color scheme changed to: {value}")
         print("Note: Restart the application for color scheme changes to fully apply")
@@ -5279,6 +5492,60 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         status = "enabled" if enabled else "disabled"
         self.logger.info(f"Global hotkey {status}")
         print(f"Global hotkey (Ctrl+Shift+R) {status}")
+
+    def on_quick_insert_toggle(self):
+        """Handle quick insert enable/disable toggle"""
+        enabled = self.quick_insert_switch.get() == 1
+        self.settings_manager.set_setting("enable_quick_insert", enabled)
+
+        # Reload hotkey manager to register/unregister quick insert hotkey
+        self.hotkey_manager.reload_hotkeys()
+
+        status = "enabled" if enabled else "disabled"
+        self.logger.info(f"Quick insert {status}")
+        print(f"Quick insert (Ctrl+Shift+Space) {status}")
+
+    def on_quick_insert_mode_change(self, value):
+        """Handle quick insert mode change (Toggle/Hold)"""
+        mode = "toggle" if "Toggle" in value else "hold"
+        self.settings_manager.set_setting("quick_insert_mode", mode)
+
+        # Reload hotkey manager to apply new mode
+        self.hotkey_manager.reload_hotkeys()
+
+        self.logger.info(f"Quick insert mode changed to: {mode}")
+        print(f"Quick insert mode changed to: {mode.capitalize()}")
+
+    def on_insert_method_change(self, value):
+        """Handle text insertion method change"""
+        method = "type" if "Type" in value else "paste"
+        self.settings_manager.set_setting("quick_insert_method", method)
+
+        self.logger.info(f"Text insertion method changed to: {method}")
+        print(f"Text insertion method: {method.capitalize()}")
+
+    def on_show_overlay_change(self):
+        """Handle recording overlay show/hide toggle"""
+        enabled = self.show_overlay_switch.get() == 1
+        self.settings_manager.set_setting("show_recording_overlay", enabled)
+
+        status = "enabled" if enabled else "disabled"
+        self.logger.info(f"Recording overlay {status}")
+        print(f"Recording overlay {status}")
+
+    def on_overlay_position_change(self, value):
+        """Handle overlay position change"""
+        position = value.lower()
+        self.settings_manager.set_setting("overlay_position", position)
+
+        # Recreate overlay if it exists to apply new position
+        if hasattr(self, 'quick_insert_overlay'):
+            self.quick_insert_overlay.destroy()
+            self.quick_insert_overlay = QuickInsertOverlay(self, self.settings_manager)
+            self.quick_insert_manager.overlay = self.quick_insert_overlay
+
+        self.logger.info(f"Overlay position changed to: {position}")
+        print(f"Overlay position: {position.capitalize()}")
 
     def update_local_hotkey_bindings(self):
         """Update local hotkey bindings based on recording mode"""
@@ -5434,8 +5701,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=140,
             height=40,
             font=ctk.CTkFont(size=14, weight="bold"),
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         )
         save_btn.pack(side="left", padx=10)
         
@@ -5447,7 +5714,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             width=140,
             height=40,
             font=ctk.CTkFont(size=14),
-            fg_color="gray",
+            fg_color=("#f8f9fa", "#0a0e1a"),
             hover_color="darkgray"
         )
         clear_btn.pack(side="left", padx=10)
@@ -5473,14 +5740,14 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             color_coded = self.settings_manager.get_setting("color_coded_speakers", True)
             include_timestamps = self.settings_manager.get_setting("include_timestamps", True)
             
-            # Define speaker colors
+            # Define speaker colors (minimal palette - no blue)
             speaker_color_palette = [
-                "#8d64ec",  # Purple
-                "#3b82f6",  # Blue
+                "#f59e0b",  # Orange
                 "#10b981",  # Green
-                "#f59e0b",  # Amber
+                "#fbbf24",  # Amber/Yellow
                 "#ef4444",  # Red
                 "#ec4899",  # Pink
+                "#a855f7",  # Purple (alternative)
             ]
             
             # Get unique speakers and assign colors
@@ -5646,7 +5913,13 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             self.word_count_label.configure(text="")
     
     # Dictionary Management Methods
-    
+
+    def debounced_refresh_dictionary(self):
+        """Debounced wrapper for refresh_dictionary to prevent excessive widget recreation"""
+        if self._dict_search_debounce_id:
+            self.after_cancel(self._dict_search_debounce_id)
+        self._dict_search_debounce_id = self.after(300, self.refresh_dictionary)
+
     def refresh_dictionary(self):
         """Refresh the dictionary entries display"""
         # Clear existing entries
@@ -5682,7 +5955,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             empty_frame.pack(pady=60, padx=40)
             
             # Icon
-            book_icon = self.icon_manager.get_icon("book-open", size=48, color="#8d64ec")
+            book_icon = self.icon_manager.get_icon("book-open", size=48, color="#f59e0b")
             icon_label = ctk.CTkLabel(
                 empty_frame,
                 image=book_icon,
@@ -5734,8 +6007,23 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             )
             tip_text.pack(side="left", padx=(0, 12), pady=12, fill="x", expand=True)
         else:
-            for entry in entries:
+            # Limit to first 30 items for better performance (virtual scrolling optimization)
+            # Only render what's likely visible (~2-3 screens worth)
+            max_items = 30
+            displayed_entries = entries[:max_items]
+
+            for entry in displayed_entries:
                 self.create_dictionary_item(entry)
+
+            # Show "showing X of Y" message if there are more items
+            if len(entries) > max_items:
+                load_more_label = ctk.CTkLabel(
+                    self.dict_scroll_frame,
+                    text=f"Showing {max_items} of {len(entries)} entries. Use search to find specific words.",
+                    text_color=self.theme_manager.get_color('text_secondary'),
+                    font=self.typography_manager.get_font('caption')
+                )
+                load_more_label.pack(pady=20)
     
     def create_dictionary_item(self, entry):
         """Create a dictionary entry item widget"""
@@ -5797,7 +6085,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         button_frame.pack(side="right", padx=10)
         
         # Edit button with icon
-        edit_icon = self.icon_manager.get_icon("edit-3", size=14, color="#8d64ec")
+        edit_icon = self.icon_manager.get_icon("edit-3", size=14, color="#f59e0b")
         edit_btn = ModernButton(
             button_frame,
             text="Edit",
@@ -5958,8 +6246,8 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             command=save_changes,
             width=150,
             height=35,
-            fg_color=("#8d64ec", "#7e44e1"),
-            hover_color=("#7e44e1", "#6f32ce")
+            fg_color=("#fbbf24", "#f59e0b"),
+            hover_color=("#f59e0b", "#ea580c")
         )
         save_btn.pack(side="left", padx=5)
         
@@ -5971,7 +6259,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             height=35,
             fg_color="transparent",
             border_width=2,
-            border_color=("#8d64ec", "#7e44e1")
+            border_color=("#f59e0b", "#ea580c")
         )
         cancel_btn.pack(side="left", padx=5)
     
@@ -6054,6 +6342,10 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
 
         # Stop global hotkey listener
         self.hotkey_manager.stop_listening()
+
+        # Cleanup quick insert
+        if hasattr(self, 'quick_insert_manager'):
+            self.quick_insert_manager.cleanup()
 
         # Shutdown logging
         self.logging_manager.shutdown()

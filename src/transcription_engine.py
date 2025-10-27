@@ -1,6 +1,6 @@
 """
 Transcription Engine Module
-Handles transcription using OpenAI Whisper
+Handles transcription using OpenAI Whisper (local or cloud)
 """
 
 import whisper
@@ -14,6 +14,7 @@ import re
 from vad_processor import VADProcessor
 from dictionary_manager import DictionaryManager
 from speaker_diarization import SpeakerDiarization
+from cloud_transcription import CloudTranscriptionEngine
 
 # Suppress warnings
 warnings.filterwarnings("ignore")
@@ -29,6 +30,7 @@ class TranscriptionEngine:
         self.vad_processor = None
         self.dictionary_manager = dictionary_manager if dictionary_manager else DictionaryManager()
         self.speaker_diarization = SpeakerDiarization()
+        self.cloud_engine = CloudTranscriptionEngine(settings_manager)  # Cloud transcription support
         self.load_model()
     
     def load_model(self):
@@ -65,36 +67,66 @@ class TranscriptionEngine:
         
         return language_map.get(language_name, None)
     
-    def transcribe(self, audio_file, use_vad=False, extract_word_timestamps=False, use_diarization=False, num_speakers=None):
+    def transcribe(self, audio_file, use_vad=False, extract_word_timestamps=False, use_diarization=False, num_speakers=None, hf_token=None):
         """
-        Transcribe audio file
+        Transcribe audio file using either local Whisper or cloud API
 
         Args:
             audio_file: Path to audio file
-            use_vad: If True, use VAD to segment audio before transcription
+            use_vad: If True, use VAD to segment audio before transcription (local only)
             extract_word_timestamps: If True, extract word-level timestamps and confidence
-            use_diarization: If True, identify and label different speakers
+            use_diarization: If True, identify and label different speakers (local only)
             num_speakers: Optional hint for number of speakers (None for auto-detect)
+            hf_token: HuggingFace token for speaker diarization (optional)
         """
         try:
             if not os.path.exists(audio_file):
                 print(f"Audio file not found: {audio_file}")
                 return None
 
-            # Ensure model is loaded
-            if self.model is None:
-                self.load_model()
-
-            if self.model is None:
-                print("Failed to load Whisper model")
-                return None
-
             # Get language setting
             language_name = self.settings_manager.get_setting("language", "English")
             language_code = self.get_language_code(language_name)
 
-            print(f"Transcribing audio file: {audio_file}")
-            print(f"Language: {language_name} ({language_code})")
+            # Check transcription mode (local or cloud)
+            whisper_mode = self.settings_manager.get_setting("whisper_mode", "local")
+
+            # Use cloud transcription if enabled and available
+            if whisper_mode == "cloud" and self.cloud_engine.is_available():
+                print(f"Using cloud transcription (OpenAI Whisper API)")
+                print(f"Language: {language_name} ({language_code})")
+
+                result = self.cloud_engine.transcribe(audio_file, language_code)
+
+                if result is None:
+                    print("Cloud transcription failed, falling back to local...")
+                    whisper_mode = "local"  # Fall back to local
+                else:
+                    # Apply dictionary post-processing
+                    if result and 'text' in result:
+                        result['text'] = self._apply_dictionary(result['text'])
+
+                    # Clean up temporary audio file
+                    try:
+                        os.remove(audio_file)
+                    except:
+                        pass
+
+                    return result
+
+            # Use local transcription (default or fallback)
+            if whisper_mode == "local" or not self.cloud_engine.is_available():
+                # Ensure model is loaded
+                if self.model is None:
+                    self.load_model()
+
+                if self.model is None:
+                    print("Failed to load Whisper model")
+                    return None
+
+                print(f"Using local transcription")
+                print(f"Transcribing audio file: {audio_file}")
+                print(f"Language: {language_name} ({language_code})")
 
             # Use VAD if enabled
             if use_vad:
@@ -125,7 +157,7 @@ class TranscriptionEngine:
             # Apply speaker diarization if requested
             if use_diarization and result and 'segments' in result:
                 print("Applying speaker diarization...")
-                speaker_segments = self.speaker_diarization.process_audio(audio_file, num_speakers)
+                speaker_segments = self.speaker_diarization.process_audio(audio_file, num_speakers, hf_token)
                 
                 if speaker_segments:
                     # Merge speaker labels with transcription
@@ -479,8 +511,8 @@ class TranscriptionEngine:
             self.vad_processor = VADProcessor(sample_rate=sample_rate)
             
             print("Starting streaming transcription with VAD...")
-            
-            chunk_duration = 3.0  # Process every 3 seconds of audio
+
+            chunk_duration = 5.0  # Process every 5 seconds of audio (performance optimized)
             chunk_samples = int(chunk_duration * sample_rate)
             last_processed_samples = 0
             accumulated_text = ""

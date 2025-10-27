@@ -240,8 +240,8 @@ class AnimationManager:
             logger.error(f"Error in scale_on_hover: {e}")
     
     @staticmethod
-    def pulse_effect(widget, duration: int = None, color_start: str = '#a78bfa',
-                    color_end: str = '#8b5cf6'):
+    def pulse_effect(widget, duration: int = None, color_start: str = '#fbbf24',
+                    color_end: str = '#f59e0b'):
         """
         Pulsing glow effect for recording button
         

@@ -318,7 +318,7 @@ class KeyboardNavigationHelper:
                 logger.error(f"Error binding shortcut '{key_sequence}': {e}")
     
     @staticmethod
-    def ensure_focus_visible(widget, focus_color: str = '#a78bfa',
+    def ensure_focus_visible(widget, focus_color: str = '#fbbf24',
                            focus_width: int = 2) -> None:
         """
         Ensure focus indicator is visible for a widget

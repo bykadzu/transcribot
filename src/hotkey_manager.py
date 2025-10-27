@@ -38,10 +38,12 @@ class HotkeyManager:
         self.registered_hotkeys = {}
         self.hotkey_enabled = True
         self.is_hotkey_held = False  # Track if hotkey is held down (for hold mode)
+        self.is_quick_insert_held = False  # Track if quick insert hotkey is held
 
         # Default hotkeys
         self.default_record_hotkey = "ctrl+shift+r"
         self.default_window_hotkey = "ctrl+shift+w"
+        self.default_quick_insert_hotkey = "ctrl+shift+space"
 
         if self.logger:
             self.logger.info("HotkeyManager initialized")
@@ -82,6 +84,24 @@ class HotkeyManager:
 
             # Register window toggle hotkey (optional)
             # self.register_hotkey(self.default_window_hotkey, self._on_window_toggle, "Window Toggle")
+
+            # Register quick insert hotkey (if enabled)
+            quick_insert_enabled = self.settings_manager.get_setting('enable_quick_insert', True)
+            if quick_insert_enabled:
+                quick_insert_hotkey = self.settings_manager.get_setting('quick_insert_hotkey', self.default_quick_insert_hotkey)
+                quick_insert_mode = self.settings_manager.get_setting('quick_insert_mode', 'toggle')
+
+                if quick_insert_mode == 'hold':
+                    # Hold mode: separate press and release handlers
+                    self.register_hotkey(quick_insert_hotkey, self._on_quick_insert_press, "Quick Insert Press (Hold Mode)")
+                    self.registered_hotkeys[quick_insert_hotkey]['release_callback'] = self._on_quick_insert_release
+                    keyboard.on_release_key(quick_insert_hotkey.split('+')[-1], self._on_quick_insert_release)
+                else:
+                    # Toggle mode: single toggle handler
+                    self.register_hotkey(quick_insert_hotkey, self._on_quick_insert_toggle, "Quick Insert Toggle")
+
+                if self.logger:
+                    self.logger.info(f"Quick Insert hotkey registered: {quick_insert_hotkey} (Mode: {quick_insert_mode})")
 
             self.is_listening = True
 
@@ -383,3 +403,112 @@ class HotkeyManager:
         except Exception as e:
             if self.logger:
                 self.logger.error(f"Error reloading hotkeys: {e}")
+
+    # Quick Insert hotkey handlers
+
+    def _on_quick_insert_toggle(self):
+        """
+        Handle global hotkey for quick insert toggle.
+        This is called from the keyboard library thread.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey pressed: Quick Insert Toggle")
+
+            # Schedule the action on the main UI thread
+            self.app.after(0, self._handle_quick_insert_toggle)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in quick insert toggle hotkey: {e}")
+
+    def _handle_quick_insert_toggle(self):
+        """
+        Handle quick insert toggle on the main UI thread.
+        """
+        try:
+            # Check if quick insert manager exists
+            if not hasattr(self.app, 'quick_insert_manager'):
+                if self.logger:
+                    self.logger.error("Quick insert manager not initialized")
+                return
+
+            # Toggle quick insert
+            if self.app.quick_insert_manager.is_active():
+                # Stop quick insert
+                self.app.quick_insert_manager.stop_quick_insert()
+            else:
+                # Start quick insert
+                self.app.quick_insert_manager.start_quick_insert()
+
+            if self.logger:
+                action = "started" if self.app.quick_insert_manager.is_active() else "stopped"
+                self.logger.info(f"Quick insert {action} via global hotkey")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error handling quick insert toggle: {e}")
+
+    def _on_quick_insert_press(self):
+        """
+        Handle global hotkey press for quick insert hold mode.
+        Start quick insert when key is pressed down.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey pressed: Quick Insert Press (Hold Mode)")
+
+            # Only start if not already holding
+            if not self.is_quick_insert_held:
+                self.is_quick_insert_held = True
+                self.app.after(0, self._handle_quick_insert_start)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in quick insert press hotkey: {e}")
+
+    def _on_quick_insert_release(self, event=None):
+        """
+        Handle global hotkey release for quick insert hold mode.
+        Stop quick insert when key is released.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey released: Quick Insert Release (Hold Mode)")
+
+            # Only stop if we started via this hotkey
+            if self.is_quick_insert_held:
+                self.is_quick_insert_held = False
+                self.app.after(0, self._handle_quick_insert_stop)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in quick insert release hotkey: {e}")
+
+    def _handle_quick_insert_start(self):
+        """Start quick insert on the main UI thread (hold mode)."""
+        try:
+            if hasattr(self.app, 'quick_insert_manager'):
+                if not self.app.quick_insert_manager.is_active():
+                    self.app.quick_insert_manager.start_quick_insert()
+
+                    if self.logger:
+                        self.logger.info("Quick insert started via global hotkey (hold mode)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error starting quick insert: {e}")
+
+    def _handle_quick_insert_stop(self):
+        """Stop quick insert on the main UI thread (hold mode)."""
+        try:
+            if hasattr(self.app, 'quick_insert_manager'):
+                if self.app.quick_insert_manager.is_active():
+                    self.app.quick_insert_manager.stop_quick_insert()
+
+                    if self.logger:
+                        self.logger.info("Quick insert stopped via global hotkey (hold mode)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error stopping quick insert: {e}")
