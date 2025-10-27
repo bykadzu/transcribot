@@ -34,6 +34,7 @@ from ai_provider_manager import AIProviderManager
 from recording_overlay import QuickInsertOverlay
 from quick_insert_manager import QuickInsertManager
 from tts_manager import TTSManager
+from tts_overlay import TTSOverlay
 from platform_utils import (
     is_macos, is_windows, is_linux,
     get_platform_specific_settings,
@@ -101,6 +102,11 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             self.transcription_engine,
             self.quick_insert_overlay
         )
+
+        # Initialize TTS overlay
+        overlay_position = self.settings_manager.get_setting("overlay_position", "bottom")
+        overlay_theme = self.settings_manager.get_setting("overlay_theme", "glass_dark").replace("glass_", "")
+        self.tts_overlay = TTSOverlay(self, position=overlay_position, theme=overlay_theme)
 
         self.logger.info("All managers initialized successfully")
         

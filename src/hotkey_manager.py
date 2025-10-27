@@ -544,14 +544,28 @@ class HotkeyManager:
         """
         try:
             if hasattr(self.app, 'tts_manager'):
-                # Callback to show notification
+                # Show TTS overlay
+                if hasattr(self.app, 'tts_overlay'):
+                    self.app.tts_overlay.show_overlay("Generating speech...", "Please wait")
+
+                # Callback to show notification and manage overlay
                 def tts_callback(success, message):
                     if success:
+                        # Update overlay to show playing status
+                        if hasattr(self.app, 'tts_overlay'):
+                            self.app.tts_overlay.update_status("Playing audio...", "")
+                            # Hide overlay after a short delay
+                            self.app.after(1500, self.app.tts_overlay.hide_overlay)
+
                         self.app.tray_manager.show_notification(
                             "Text-to-Speech",
                             "Playing audio..."
                         )
                     else:
+                        # Hide overlay on error
+                        if hasattr(self.app, 'tts_overlay'):
+                            self.app.tts_overlay.hide_overlay()
+
                         self.app.tray_manager.show_notification(
                             "Text-to-Speech Error",
                             message
@@ -563,5 +577,9 @@ class HotkeyManager:
                     self.logger.info("TTS speak triggered via global hotkey")
 
         except Exception as e:
+            # Hide overlay on exception
+            if hasattr(self.app, 'tts_overlay'):
+                self.app.tts_overlay.hide_overlay()
+
             if self.logger:
                 self.logger.error(f"Error handling TTS speak: {e}")
