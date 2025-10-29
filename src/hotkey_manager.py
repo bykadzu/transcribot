@@ -107,7 +107,7 @@ class HotkeyManager:
             tts_enabled = self.settings_manager.get_setting('enable_tts', False)
             if tts_enabled:
                 tts_hotkey = self.settings_manager.get_setting('tts_hotkey', 'ctrl+shift+t')
-                self.register_hotkey(tts_hotkey, self._on_tts_trigger, "TTS Speak Selected Text")
+                self.register_hotkey(tts_hotkey, self._on_tts_trigger, "TTS Speak Selected Text", suppress=True)
 
                 if self.logger:
                     self.logger.info(f"TTS hotkey registered: {tts_hotkey}")
@@ -147,7 +147,7 @@ class HotkeyManager:
             if self.logger:
                 self.logger.error(f"Error stopping hotkey listener: {e}")
 
-    def register_hotkey(self, hotkey_string: str, callback: Callable, name: str = ""):
+    def register_hotkey(self, hotkey_string: str, callback: Callable, name: str = "", suppress: bool = False):
         """
         Register a global hotkey.
 
@@ -155,6 +155,7 @@ class HotkeyManager:
             hotkey_string: Hotkey combination (e.g., "ctrl+shift+r")
             callback: Function to call when hotkey is pressed
             name: Optional name for logging
+            suppress: If True, prevents OS from processing the hotkey (preserves text selection)
         """
         if not self.hotkey_enabled:
             return
@@ -167,7 +168,7 @@ class HotkeyManager:
                 return
 
             # Register with keyboard library
-            keyboard.add_hotkey(hotkey_string, callback, suppress=False)
+            keyboard.add_hotkey(hotkey_string, callback, suppress=suppress)
 
             # Store in registry
             self.registered_hotkeys[hotkey_string] = {
@@ -204,7 +205,7 @@ class HotkeyManager:
             if self.logger:
                 self.logger.error(f"Failed to unregister hotkey {hotkey_string}: {e}")
 
-    def update_hotkey(self, old_hotkey: str, new_hotkey: str, callback: Callable, name: str = ""):
+    def update_hotkey(self, old_hotkey: str, new_hotkey: str, callback: Callable, name: str = "", suppress: bool = False):
         """
         Update an existing hotkey to a new combination.
 
@@ -213,12 +214,13 @@ class HotkeyManager:
             new_hotkey: New hotkey combination
             callback: Callback function
             name: Optional name for logging
+            suppress: If True, prevents OS from processing the hotkey
         """
         # Unregister old
         self.unregister_hotkey(old_hotkey)
 
         # Register new
-        self.register_hotkey(new_hotkey, callback, name)
+        self.register_hotkey(new_hotkey, callback, name, suppress)
 
     def _validate_hotkey(self, hotkey_string: str) -> bool:
         """
@@ -246,6 +248,184 @@ class HotkeyManager:
             return False
 
         return True
+
+    def is_hotkey_available(self, hotkey_string: str) -> tuple[bool, str]:
+        """
+        Check if a hotkey is available (not already registered).
+
+        Args:
+            hotkey_string: Hotkey to check
+
+        Returns:
+            Tuple of (is_available, conflict_description)
+        """
+        # Check if already registered in this app
+        if hotkey_string in self.registered_hotkeys:
+            conflict_name = self.registered_hotkeys[hotkey_string].get('name', 'Unknown')
+            return False, f"Already used by: {conflict_name}"
+
+        # Test if the hotkey can be registered (might be used by system)
+        try:
+            # Try to temporarily register it
+            keyboard.add_hotkey(hotkey_string, lambda: None, suppress=False)
+            keyboard.remove_hotkey(hotkey_string)
+            return True, "Available"
+        except Exception as e:
+            return False, f"System conflict: {str(e)}"
+
+    def suggest_available_hotkeys(self, base_key: str = None, feature_name: str = None) -> list[dict]:
+        """
+        Suggest available hotkey combinations.
+
+        Args:
+            base_key: Optional base key to build suggestions around (e.g., 'r', 't', 's')
+            feature_name: Optional feature name to extract initial letter from
+
+        Returns:
+            List of dictionaries with suggested hotkeys and their availability status
+        """
+        suggestions = []
+
+        # Determine base key
+        if not base_key and feature_name:
+            # Extract first letter from feature name
+            base_key = feature_name[0].lower()
+        elif not base_key:
+            base_key = 'x'  # Default fallback
+
+        # Common modifier combinations (ordered by likelihood of being free)
+        modifier_combos = [
+            ['ctrl', 'shift', 'alt'],      # Triple modifier - rarely used
+            ['ctrl', 'alt'],                # Ctrl+Alt
+            ['ctrl', 'shift'],              # Ctrl+Shift
+            ['alt', 'shift'],               # Alt+Shift
+            ['win', 'shift'],               # Win+Shift
+            ['win', 'ctrl'],                # Win+Ctrl
+            ['win', 'alt'],                 # Win+Alt
+            ['win', 'ctrl', 'shift'],       # Win+Ctrl+Shift
+        ]
+
+        # Common keys that are often available
+        common_keys = [
+            base_key,
+            't', 'r', 's', 'q', 'w', 'e',  # Common command keys
+            'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12',  # Function keys
+            'space', 'tab',                 # Special keys
+            '`', '-', '=', '[', ']',       # Symbol keys
+        ]
+
+        # Ensure base_key is first in common_keys if not already
+        if base_key in common_keys:
+            common_keys.remove(base_key)
+        common_keys.insert(0, base_key)
+
+        # Generate suggestions
+        for modifiers in modifier_combos:
+            for key in common_keys:
+                hotkey = '+'.join(modifiers + [key])
+
+                is_available, status = self.is_hotkey_available(hotkey)
+
+                suggestions.append({
+                    'hotkey': hotkey,
+                    'available': is_available,
+                    'status': status,
+                    'modifiers': modifiers,
+                    'key': key,
+                    'complexity': len(modifiers)  # Higher = more complex/harder to press
+                })
+
+                # Stop after finding a few available options
+                if len([s for s in suggestions if s['available']]) >= 5:
+                    break
+
+            if len([s for s in suggestions if s['available']]) >= 5:
+                break
+
+        return suggestions
+
+    def get_hotkey_recommendations(self, feature_name: str, preferred_key: str = None) -> dict:
+        """
+        Get smart hotkey recommendations for a feature.
+
+        Args:
+            feature_name: Name of the feature (e.g., "TTS", "Recording", "Quick Insert")
+            preferred_key: Optional preferred key to use
+
+        Returns:
+            Dictionary with recommended hotkey and alternatives
+        """
+        # Extract initial letter if no preferred key
+        if not preferred_key and feature_name:
+            preferred_key = feature_name[0].lower()
+
+        # Get suggestions
+        suggestions = self.suggest_available_hotkeys(base_key=preferred_key, feature_name=feature_name)
+
+        # Filter to only available suggestions
+        available = [s for s in suggestions if s['available']]
+
+        if not available:
+            return {
+                'recommended': None,
+                'alternatives': [],
+                'message': 'No available hotkeys found. You may need to free up existing shortcuts.'
+            }
+
+        # Sort by complexity (prefer simpler combinations)
+        available.sort(key=lambda x: (x['complexity'], x['hotkey']))
+
+        return {
+            'recommended': available[0]['hotkey'],
+            'alternatives': [s['hotkey'] for s in available[1:min(5, len(available))]],
+            'all_suggestions': available,
+            'message': f'Found {len(available)} available hotkey combinations'
+        }
+
+    def check_conflicts(self) -> list[dict]:
+        """
+        Check all registered hotkeys for potential conflicts.
+
+        Returns:
+            List of conflict dictionaries
+        """
+        conflicts = []
+
+        for hotkey, info in self.registered_hotkeys.items():
+            # Check if still valid
+            is_available, status = self.is_hotkey_available(hotkey)
+
+            if not is_available and "Already used by" not in status:
+                conflicts.append({
+                    'hotkey': hotkey,
+                    'name': info.get('name', 'Unknown'),
+                    'conflict': status
+                })
+
+        return conflicts
+
+    def get_hotkey_info(self) -> dict:
+        """
+        Get comprehensive information about hotkey usage.
+
+        Returns:
+            Dictionary with hotkey statistics and information
+        """
+        total_registered = len(self.registered_hotkeys)
+
+        # Group by feature
+        by_feature = {}
+        for hotkey, info in self.registered_hotkeys.items():
+            name = info.get('name', 'Unknown')
+            by_feature[name] = hotkey
+
+        return {
+            'total_registered': total_registered,
+            'is_listening': self.is_listening,
+            'is_enabled': self.hotkey_enabled,
+            'hotkeys_by_feature': by_feature,
+            'conflicts': self.check_conflicts()
+        }
 
     # Hotkey callback handlers
 

@@ -17,6 +17,7 @@ if sys.platform == "win32":
         import win32gui
         import win32con
         import win32process
+        import win32clipboard
         HAS_WIN32 = True
     except ImportError:
         HAS_WIN32 = False
@@ -71,6 +72,60 @@ class QuickInsertManager:
         self.audio_buffer = []
 
         self.logger = logging.getLogger(__name__)
+
+    def _get_clipboard_text(self) -> Optional[str]:
+        """
+        Get text from clipboard with platform-specific handling.
+        Windows: Uses win32clipboard API (more reliable)
+        Other: Uses pyperclip
+
+        Returns:
+            Clipboard text or None
+        """
+        if sys.platform == "win32" and HAS_WIN32:
+            try:
+                win32clipboard.OpenClipboard()
+                try:
+                    if win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
+                        data = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
+                        return data
+                    elif win32clipboard.IsClipboardFormatAvailable(win32con.CF_TEXT):
+                        data = win32clipboard.GetClipboardData(win32con.CF_TEXT)
+                        return data.decode('utf-8', errors='ignore')
+                finally:
+                    win32clipboard.CloseClipboard()
+            except Exception as e:
+                self.logger.debug(f"Error reading Windows clipboard: {e}")
+        else:
+            try:
+                return pyperclip.paste()
+            except Exception as e:
+                self.logger.debug(f"Error reading clipboard: {e}")
+
+        return None
+
+    def _set_clipboard_text(self, text: str):
+        """
+        Set clipboard text with platform-specific handling.
+
+        Args:
+            text: Text to set in clipboard
+        """
+        if sys.platform == "win32" and HAS_WIN32:
+            try:
+                win32clipboard.OpenClipboard()
+                try:
+                    win32clipboard.EmptyClipboard()
+                    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, text)
+                finally:
+                    win32clipboard.CloseClipboard()
+            except Exception as e:
+                self.logger.debug(f"Error setting Windows clipboard: {e}")
+        else:
+            try:
+                pyperclip.copy(text)
+            except Exception as e:
+                self.logger.debug(f"Error setting clipboard: {e}")
 
     def start_quick_insert(self):
         """Start the quick insert recording process"""
@@ -327,7 +382,17 @@ class QuickInsertManager:
 
     def _paste_text(self, text: str) -> bool:
         """
-        Paste text using clipboard
+        Paste text using clipboard with preservation of original clipboard content.
+
+        This method:
+        1. Saves the original clipboard content
+        2. Copies the transcription to clipboard
+        3. Pastes it into the focused window
+        4. Restores the original clipboard content in background (dynamic delay)
+
+        The restoration delay is calculated based on text length to ensure paste completes:
+        - Minimum 5 seconds (safe for most pastes)
+        - Additional time for very long text (1ms per character)
 
         Args:
             text: Text to paste
@@ -336,28 +401,70 @@ class QuickInsertManager:
             True if successful, False otherwise
         """
         try:
-            # Copy to clipboard
-            self._copy_to_clipboard(text)
+            # Save original clipboard content
+            original_clipboard = self._get_clipboard_text()
+            self.logger.debug(f"Saved original clipboard ({len(original_clipboard) if original_clipboard else 0} chars)")
+
+            # Copy transcription to clipboard
+            self._set_clipboard_text(text)
+            self.logger.debug(f"Copied transcription to clipboard ({len(text)} chars)")
 
             # Try to restore focus to original window
             self._restore_focus()
 
-            # Small delay
+            # Small delay to ensure window focus and clipboard is ready
             time.sleep(0.2)
 
-            # Simulate Ctrl+V
+            # Simulate Ctrl+V to paste
             keyboard.press_and_release('ctrl+v')
+
+            # Calculate dynamic delay for clipboard restoration based on text length
+            base_delay = 0.5  # Base delay in seconds
+            char_delay = 0.001  # 1ms per character for very long text
+            dynamic_delay = base_delay + (len(text) * char_delay)
+            min_delay = 5.0  # Minimum 5 seconds as suggested
+            restoration_delay = max(dynamic_delay, min_delay)
+
+            self.logger.debug(f"Scheduling clipboard restoration in {restoration_delay:.2f}s (text length: {len(text)} chars)")
+
+            # Restore clipboard in background thread after calculated delay
+            def restore_clipboard_delayed():
+                try:
+                    time.sleep(restoration_delay)
+                    if original_clipboard:
+                        self._set_clipboard_text(original_clipboard)
+                        self.logger.debug("Restored original clipboard in background")
+                    else:
+                        # Clear clipboard if there was nothing originally
+                        self._set_clipboard_text("")
+                        self.logger.debug("Cleared clipboard in background (was empty)")
+                except Exception as e:
+                    self.logger.error(f"Error restoring clipboard in background: {e}")
+
+            # Start background restoration thread
+            threading.Thread(target=restore_clipboard_delayed, daemon=True).start()
 
             return True
 
         except Exception as e:
             self.logger.error(f"Error pasting text: {e}")
+            # Try to restore clipboard immediately on error
+            try:
+                if original_clipboard:
+                    self._set_clipboard_text(original_clipboard)
+            except:
+                pass
             return False
 
     def _copy_to_clipboard(self, text: str):
-        """Copy text to clipboard"""
+        """
+        Copy text to clipboard (used as fallback when insertion fails)
+
+        Args:
+            text: Text to copy
+        """
         try:
-            pyperclip.copy(text)
+            self._set_clipboard_text(text)
         except Exception as e:
             self.logger.error(f"Error copying to clipboard: {e}")
 
