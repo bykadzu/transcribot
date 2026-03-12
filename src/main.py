@@ -7,6 +7,7 @@ import customtkinter as ctk
 import threading
 import os
 import sys
+import subprocess
 from datetime import datetime
 from tkinterdnd2 import DND_FILES, TkinterDnD
 from tkinter import filedialog
@@ -19,6 +20,7 @@ from transcription_engine import TranscriptionEngine
 from history_manager import HistoryManager
 from settings_manager import SettingsManager
 from dictionary_manager import DictionaryManager
+from mode_manager import ModeManager, TranscriptionMode, get_mode_manager
 from correction_manager import CorrectionManager
 from speaker_diarization import SpeakerDiarization
 from theme_manager import ThemeManager
@@ -31,16 +33,53 @@ from log_viewer import LogViewerDialog
 from tray_manager import TrayManager
 from hotkey_manager import HotkeyManager
 from ai_provider_manager import AIProviderManager
+from prime_chaos_adapter import PrimeChaosAdapter
 from recording_overlay import QuickInsertOverlay
 from quick_insert_manager import QuickInsertManager
 from tts_manager import TTSManager
 from tts_overlay import TTSOverlay
+from orchestration.engine import OrchestrationEngine
+from orchestration.mongo_memory import MongoMemory
+from context_engine import ContextEngine
+from search.search_manager import SearchManager
+from vision.image_handler import ImageHandler
+from voice_manager import VoiceManager, VoiceState
+from voice_overlay import VoiceOverlay, VoiceModeWidget
+from config_mongo import MONGODB_URI, DATABASE_NAME, MONGODB_ENABLED
 from platform_utils import (
     is_macos, is_windows, is_linux,
     get_platform_specific_settings,
     setup_macos_permissions,
     print_platform_info
 )
+
+def check_optional_dependency(package_name):
+    """Check if an optional dependency is available."""
+    try:
+        __import__(package_name)
+        return True
+    except Exception:
+        return False
+
+def check_advanced_ai_dependencies():
+    """Check if advanced AI dependencies are available."""
+    required = {
+        'chromadb': 'Local RAG',
+        'sentence_transformers': 'Local RAG embeddings',
+        'pymongo': 'MongoDB persistent memory'
+    }
+
+    available = {}
+    missing = []
+
+    for package, feature in required.items():
+        if check_optional_dependency(package):
+            available[package] = True
+        else:
+            available[package] = False
+            missing.append(f"{package} (needed for {feature})")
+
+    return available, missing
 
 # Appearance mode and color theme will be set by ThemeManager
 
@@ -66,6 +105,17 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.logging_manager = get_logging_manager()
         self.logger = get_logger("Main")
         self.logger.info("Initializing WisperFlow Local application")
+
+        # Slim app configuration
+        self.assistant_enabled = False
+        self.history_panel_enabled = False
+        self.edit_panel_enabled = False
+        self.logger.info(
+            "Slim app mode enabled: assistant=%s history_panel=%s edit_panel=%s",
+            self.assistant_enabled,
+            self.history_panel_enabled,
+            self.edit_panel_enabled
+        )
         
         # Platform-specific initialization
         if is_macos():
@@ -84,14 +134,206 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.theme_manager = EnhancedThemeManager(self.settings_manager)
         self.history_manager = HistoryManager()
         self.dictionary_manager = DictionaryManager()
+        self.mode_manager = get_mode_manager()  # Context mode manager
         self.correction_manager = CorrectionManager()
         self.audio_recorder = AudioRecorder(self.settings_manager)
-        self.transcription_engine = TranscriptionEngine(self.settings_manager, self.dictionary_manager)
+        self.transcription_engine = TranscriptionEngine(
+            self.settings_manager,
+            self.dictionary_manager,
+            self.mode_manager  # Pass mode manager
+        )
         self.help_manager = HelpManager()
         self.tray_manager = TrayManager(self, self.settings_manager)
         self.hotkey_manager = HotkeyManager(self, self.settings_manager, self.logger)
         self.ai_provider_manager = AIProviderManager(self.settings_manager)
+
+        # Initialize Prime-Chaos stability adapter
+        self.prime_chaos_adapter = PrimeChaosAdapter(
+            self.ai_provider_manager,
+            self.settings_manager
+        )
+        self.logger.info("Prime-Chaos adapter initialized")
+
         self.tts_manager = TTSManager(self.settings_manager, self.logger)
+        self.mongo_memory = None
+        self.context_engine = None
+        self.smart_context = None
+        self.council_mode = None
+        self.search_manager = None
+        self.deep_research = None
+        self.local_rag = None
+        self.image_handler = None
+        self.orchestration_engine = None
+        self.voice_manager = None
+        self.voice_overlay = None
+
+        if self.assistant_enabled:
+            # Check which advanced AI dependencies are available
+            self.logger.info("Checking optional AI dependencies...")
+            deps_available, deps_missing = check_advanced_ai_dependencies()
+            if deps_missing:
+                self.logger.warning(f"Optional dependencies not available: {', '.join(deps_missing)}")
+                self.logger.info("Advanced AI features will be disabled. App will run with core STT/TTS only.")
+            else:
+                self.logger.info("All advanced AI dependencies available")
+
+            if MONGODB_ENABLED and deps_available.get('pymongo', False):
+                try:
+                    self.logger.info("Attempting MongoDB connection (async)...")
+
+                    def init_mongo():
+                        try:
+                            self.mongo_memory = MongoMemory(
+                                connection_string=MONGODB_URI,
+                                database_name=DATABASE_NAME
+                            )
+                            if self.mongo_memory.available:
+                                self.logger.info("MongoDB connected - persistent memory enabled")
+                            else:
+                                self.logger.warning("MongoDB connection failed - using in-memory storage")
+                                self.mongo_memory = None
+                        except Exception as e:
+                            self.logger.warning(f"MongoDB initialization failed: {e} - using in-memory storage")
+                            self.mongo_memory = None
+
+                    mongo_thread = threading.Thread(target=init_mongo, daemon=True)
+                    mongo_thread.start()
+                    self.logger.info("MongoDB connection started in background")
+                except Exception as e:
+                    self.logger.warning(f"Failed to start MongoDB connection: {e} - continuing without MongoDB")
+                    self.mongo_memory = None
+            else:
+                if not MONGODB_ENABLED:
+                    self.logger.info("MongoDB disabled (no MONGODB_URI env variable) - using in-memory storage")
+                else:
+                    self.logger.warning("pymongo not available - MongoDB features disabled")
+
+            try:
+                self.context_engine = ContextEngine(mongo_memory=self.mongo_memory)
+                self.logger.info("Context Engine initialized")
+            except Exception as e:
+                self.logger.warning(f"Context Engine initialization failed: {e} - context features disabled")
+                self.context_engine = None
+
+            if self.context_engine:
+                try:
+                    from src.smart_context import SmartContextAggregator
+                    self.smart_context = SmartContextAggregator(
+                        context_engine=self.context_engine,
+                        ai_provider_manager=self.ai_provider_manager,
+                        settings_manager=self.settings_manager
+                    )
+                    self.logger.info("Smart Context (Vision) initialized")
+                except Exception as e:
+                    self.logger.warning(f"Smart Context initialization failed: {e} - vision features disabled")
+                    self.smart_context = None
+            else:
+                self.logger.info("Smart Context disabled (Context Engine not available)")
+
+            try:
+                from src.advanced_ai import CouncilMode
+                self.council_mode = CouncilMode(
+                    ai_provider_manager=self.ai_provider_manager,
+                    logger=self.logger
+                )
+                self.logger.info("Council Mode initialized")
+            except Exception as e:
+                self.logger.warning(f"Council Mode initialization failed: {e} - council mode disabled")
+                self.council_mode = None
+
+            if self.context_engine and self.settings_manager.get_setting('agi_enable_context_monitoring', True):
+                try:
+                    self.context_engine.start_monitoring()
+                    self.logger.info("Background context monitoring started")
+                except Exception as e:
+                    self.logger.warning(f"Failed to start context monitoring: {e}")
+
+            try:
+                self.search_manager = SearchManager(
+                    settings_manager=self.settings_manager,
+                    logger=self.logger
+                )
+                self.logger.info("SearchManager initialized")
+            except Exception as e:
+                self.logger.warning(f"SearchManager initialization failed: {e} - search features disabled")
+                self.search_manager = None
+
+            if self.search_manager:
+                try:
+                    from src.advanced_ai import DeepResearchMode
+                    self.deep_research = DeepResearchMode(
+                        search_manager=self.search_manager,
+                        ai_provider_manager=self.ai_provider_manager,
+                        logger=self.logger
+                    )
+                    self.logger.info("Deep Research Mode initialized")
+                except Exception as e:
+                    self.logger.warning(f"Deep Research Mode initialization failed: {e} - deep research disabled")
+                    self.deep_research = None
+            else:
+                self.logger.info("Deep Research disabled (SearchManager not available)")
+
+            if deps_available.get('chromadb', False) and deps_available.get('sentence_transformers', False):
+                try:
+                    from src.advanced_ai import LocalRAG
+                    self.local_rag = LocalRAG(logger=self.logger)
+                    self.logger.info("Local RAG initialized")
+                except Exception as e:
+                    self.logger.warning(f"Local RAG initialization failed: {e} - RAG features disabled")
+                    self.local_rag = None
+            else:
+                self.logger.info("Local RAG disabled (chromadb or sentence_transformers not available)")
+
+            try:
+                self.image_handler = ImageHandler(logger=self.logger)
+                self.logger.info("ImageHandler initialized")
+            except Exception as e:
+                self.logger.warning(f"ImageHandler initialization failed: {e} - vision features disabled")
+                self.image_handler = None
+
+            try:
+                self.orchestration_engine = OrchestrationEngine(
+                    ai_provider_manager=self.ai_provider_manager,
+                    settings_manager=self.settings_manager,
+                    mode_manager=self.mode_manager,
+                    tts_manager=self.tts_manager,
+                    logger=self.logger,
+                    mongo_memory=self.mongo_memory,
+                    context_engine=self.context_engine,
+                    search_manager=self.search_manager,
+                    image_handler=self.image_handler
+                )
+                self.logger.info("Orchestration engine initialized with available Jarvis components")
+            except Exception as e:
+                self.logger.error(f"Orchestration engine initialization failed: {e}")
+                self.orchestration_engine = None
+
+            self.voice_manager = VoiceManager(
+                audio_recorder=self.audio_recorder,
+                transcription_engine=self.transcription_engine,
+                orchestration_engine=self.orchestration_engine,
+                tts_manager=self.tts_manager,
+                settings_manager=self.settings_manager,
+                logger=self.logger
+            )
+            self.logger.info("Voice Manager initialized")
+
+            voice_overlay_position = self.settings_manager.get_setting("voice_overlay_position", "center")
+            self.voice_overlay = VoiceOverlay(self, position=voice_overlay_position, theme="dark")
+            self.logger.info("Voice Overlay initialized")
+
+            self.voice_manager.set_state_callback(self._handle_voice_state_change)
+            self.voice_manager.set_transcription_callback(self._handle_voice_transcription)
+            self.voice_overlay.set_interrupt_callback(self.voice_manager.interrupt)
+            self.voice_overlay.set_close_callback(self._close_voice_mode)
+        else:
+            self.logger.info("Assistant workspace disabled - skipping orchestration, history panel, and voice mode startup")
+
+        # Load saved context mode from settings
+        saved_mode = self.settings_manager.get_setting("context_mode", "general")
+        mode_enum = self.mode_manager.get_mode_by_value(saved_mode)
+        if mode_enum:
+            self.mode_manager.set_mode(mode_enum)
 
         # Initialize quick insert overlay and manager
         self.quick_insert_overlay = QuickInsertOverlay(self, self.settings_manager)
@@ -121,6 +363,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # State variables
         self.is_recording = False
         self.current_transcription = ""
+        self.pending_images = []  # List of base64-encoded images for vision AI
         self.current_segments = []  # Store timestamped segments for subtitle export
         self.recording_start_time = None
         self.is_key_held = False  # Track if shortcut key is being held
@@ -205,11 +448,9 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Navigation items with vector icons
         nav_items = [
             ("record", "Record", "microphone", 1),
-            ("history", "History", "history", 2),
-            ("dictionary", "Dictionary", "dictionary", 3),
-            ("edit", "Edit", "edit", 4),
-            ("settings", "Settings", "settings", 5),
-            ("help", "Help", "help", 6)
+            ("dictionary", "Dictionary", "dictionary", 2),
+            ("settings", "Settings", "settings", 3),
+            ("help", "Help", "help", 4)
         ]
         
         # Add navigation items to ModernSidebar
@@ -231,7 +472,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             fg_color=self.theme_manager.get_color('surface'),
             corner_radius=8
         )
-        device_frame.grid(row=9, column=0, padx=20, pady=(10, 5), sticky="ew")
+        device_frame.grid(row=len(nav_items) + 2, column=0, padx=20, pady=(10, 5), sticky="ew")
         
         self.device_label = ctk.CTkLabel(
             device_frame,
@@ -251,7 +492,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             font=self.typography_manager.get_font('caption'),
             text_color=self.theme_manager.get_color('text_tertiary')
         )
-        self.version_label.grid(row=10, column=0, padx=20, pady=20)
+        self.version_label.grid(row=len(nav_items) + 3, column=0, padx=20, pady=20)
         
     def create_main_content(self):
         """Create the main content area with responsive grid"""
@@ -265,13 +506,42 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             rows=[(0, 1)]      # Single row that expands
         )
         
-        # Create all panels
-        self.create_record_panel()
-        self.create_history_panel()
-        self.create_dictionary_panel()
-        self.create_edit_panel()
-        self.create_settings_panel()
-        self.create_help_panel()
+        self._panel_builders = {
+            "record": self.create_record_panel,
+            "dictionary": self.create_dictionary_panel,
+            "settings": self.create_settings_panel,
+            "help": self.create_help_panel,
+        }
+
+        if self.history_panel_enabled:
+            self._panel_builders["history"] = self.create_history_panel
+        if self.edit_panel_enabled:
+            self._panel_builders["edit"] = self.create_edit_panel
+        if self.assistant_enabled:
+            self._panel_builders["orchestration"] = self.create_orchestration_panel
+
+        for panel_name in (
+            "record",
+            "dictionary",
+            "settings",
+            "help",
+            "history",
+            "edit",
+            "orchestration",
+        ):
+            setattr(self, f"{panel_name}_panel", None)
+
+        # Build only the default panel at startup to keep launch light.
+        self._ensure_panel_created("record")
+
+    def _ensure_panel_created(self, panel_name):
+        """Create a panel on first access to reduce startup cost."""
+        panel_attr = f"{panel_name}_panel"
+        if panel_name not in self._panel_builders:
+            return None
+        if getattr(self, panel_attr) is None:
+            self._panel_builders[panel_name]()
+        return getattr(self, panel_attr)
         
     def create_record_panel(self):
         """Create the recording panel with drag-and-drop support"""
@@ -296,6 +566,25 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         )
         title_label.pack(side="left")
         
+        # Context Mode indicator badge
+        mode_info = self.mode_manager.get_mode_info(self.mode_manager.get_current_mode())
+        mode_badge_frame = ctk.CTkFrame(
+            header_frame,
+            fg_color=self.theme_manager.get_color('surface'),
+            corner_radius=12,
+            height=32
+        )
+        mode_badge_frame.pack(side="right", padx=5)
+
+        self.mode_indicator_label = ctk.CTkLabel(
+            mode_badge_frame,
+            text=f"{mode_info['icon']} {mode_info['name']}",
+            font=self.typography_manager.get_font('body-medium'),
+            text_color=mode_info['color']
+        )
+        self.mode_indicator_label.pack(padx=12, pady=6)
+        add_tooltip(self.mode_indicator_label, f"Context Mode: {mode_info['description']}")
+
         # Status label with modern badge styling
         status_badge_frame = ctk.CTkFrame(
             header_frame,
@@ -304,7 +593,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             height=32
         )
         status_badge_frame.pack(side="right", padx=5)
-        
+
         self.status_label = ctk.CTkLabel(
             status_badge_frame,
             text="● Ready to Record",
@@ -1499,7 +1788,281 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.batch_files = []
         self.batch_current_index = 0
         # Keep batch_results for potential export feature
-    
+
+    def create_orchestration_panel(self):
+        """Create the AGI orchestration panel (Jarvis mode)"""
+        self.orchestration_panel = ctk.CTkFrame(self.main_content)
+
+        # Header
+        header_frame = ctk.CTkFrame(self.orchestration_panel, fg_color="transparent")
+        header_frame.pack(fill="x", padx=20, pady=(20, 10))
+
+        # Title
+        title_label = ctk.CTkLabel(
+            header_frame,
+            text="🤖 AI Assistant",
+            font=self.typography_manager.get_font('display'),
+            text_color=self.theme_manager.get_color('text_primary')
+        )
+        title_label.pack(side="left")
+
+        # Jarvis status indicators
+        status_frame = ctk.CTkFrame(header_frame, fg_color="transparent")
+        status_frame.pack(side="right")
+
+        # MongoDB status
+        mongo_status = "🟢 Memory" if self.mongo_memory and self.mongo_memory.available else "🔴 Local"
+        self.mongo_status_label = ctk.CTkLabel(
+            status_frame,
+            text=mongo_status,
+            font=self.typography_manager.get_font('caption'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.mongo_status_label.pack(side="left", padx=5)
+
+        # Context monitoring status
+        context_status = "👁️ Context" if self.context_engine.is_monitoring else "⚫ No Context"
+        self.context_status_label = ctk.CTkLabel(
+            status_frame,
+            text=context_status,
+            font=self.typography_manager.get_font('caption'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.context_status_label.pack(side="left", padx=5)
+
+        # Subtitle
+        subtitle_frame = ctk.CTkFrame(self.orchestration_panel, fg_color="transparent")
+        subtitle_frame.pack(fill="x", padx=20, pady=(0, 10))
+
+        subtitle_label = ctk.CTkLabel(
+            subtitle_frame,
+            text="Jarvis-like AI with persistent memory and environmental awareness",
+            font=self.typography_manager.get_font('body'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        subtitle_label.pack(side="left")
+
+        # Conversation display area
+        conversation_frame = ctk.CTkFrame(
+            self.orchestration_panel,
+            fg_color=self.theme_manager.get_color('surface'),
+            corner_radius=12
+        )
+        conversation_frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
+
+        # Scrollable textbox for conversation
+        self.orch_response = ctk.CTkTextbox(
+            conversation_frame,
+            wrap="word",
+            state="disabled",
+            font=self.typography_manager.get_font('body'),
+            fg_color=self.theme_manager.get_color('surface'),
+            text_color=self.theme_manager.get_color('text_primary'),
+            corner_radius=8
+        )
+        self.orch_response.pack(fill="both", expand=True, padx=15, pady=15)
+
+        # Input area
+        input_frame = ctk.CTkFrame(
+            self.orchestration_panel,
+            fg_color="transparent"
+        )
+        input_frame.pack(fill="x", padx=20, pady=(0, 20))
+
+        # Text input
+        input_container = ctk.CTkFrame(
+            input_frame,
+            fg_color=self.theme_manager.get_color('surface'),
+            corner_radius=12
+        )
+        input_container.pack(side="left", fill="both", expand=True, padx=(0, 10))
+
+        self.orch_input = ctk.CTkTextbox(
+            input_container,
+            height=80,
+            wrap="word",
+            font=self.typography_manager.get_font('body'),
+            fg_color=self.theme_manager.get_color('surface'),
+            text_color=self.theme_manager.get_color('text_primary')
+        )
+        self.orch_input.pack(fill="both", expand=True, padx=10, pady=10)
+        self.orch_input.bind("<Return>", lambda e: self.send_orchestration_request() if not e.state & 0x1 else None)
+
+        # Image preview area (hidden by default)
+        self.image_preview_frame = ctk.CTkFrame(
+            self.orchestration_panel,
+            fg_color=self.theme_manager.get_color('surface'),
+            corner_radius=12,
+            height=100
+        )
+        # Pack conditionally when images are added
+
+        # Scrollable frame for image thumbnails
+        self.image_preview_container = ctk.CTkScrollableFrame(
+            self.image_preview_frame,
+            fg_color="transparent",
+            orientation="horizontal",
+            height=80
+        )
+        self.image_preview_container.pack(fill="both", expand=True, padx=10, pady=10)
+
+        # Buttons container
+        btn_container = ctk.CTkFrame(input_frame, fg_color="transparent")
+        btn_container.pack(side="right", fill="y")
+
+        # Send button
+        self.orch_send_btn = ctk.CTkButton(
+            btn_container,
+            text="Send",
+            command=self.send_orchestration_request,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('primary'),
+            hover_color=self.theme_manager.get_color('primary_hover')
+        )
+        self.orch_send_btn.pack(pady=(0, 5))
+
+        # Clear button
+        self.orch_clear_btn = ctk.CTkButton(
+            btn_container,
+            text="Clear",
+            command=self.clear_orchestration_conversation,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_clear_btn.pack(pady=(0, 5))
+
+        # Upload Image button
+        self.orch_image_btn = ctk.CTkButton(
+            btn_container,
+            text="📷 Image",
+            command=self.upload_image_for_ai,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_image_btn.pack(pady=(0, 5))
+
+        # Voice Mode button
+        self.orch_voice_btn = ctk.CTkButton(
+            btn_container,
+            text="🎤 Voice",
+            command=self.toggle_voice_mode,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_voice_btn.pack()
+
+        # Analytics Dashboard button
+        self.orch_analytics_btn = ctk.CTkButton(
+            btn_container,
+            text="📊 Analytics",
+            command=self.open_analytics_dashboard,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_analytics_btn.pack(pady=(5, 0))
+
+        # Analyze Screen button (Smart Context vision)
+        self.orch_vision_btn = ctk.CTkButton(
+            btn_container,
+            text="🔍 Analyze Screen",
+            command=self.analyze_screen_context,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_vision_btn.pack(pady=(5, 0))
+
+        # Council Mode button (multi-model voting)
+        self.orch_council_btn = ctk.CTkButton(
+            btn_container,
+            text="🏛️ Council Mode",
+            command=self.consult_council,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_council_btn.pack(pady=(5, 0))
+
+        # Deep Research button (multi-round search)
+        self.orch_research_btn = ctk.CTkButton(
+            btn_container,
+            text="🔬 Deep Research",
+            command=self.start_deep_research,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_research_btn.pack(pady=(5, 0))
+
+        # Local RAG button (personal knowledge base)
+        self.orch_rag_btn = ctk.CTkButton(
+            btn_container,
+            text="🧠 Local RAG",
+            command=self.manage_rag,
+            width=100,
+            height=36,
+            font=self.typography_manager.get_font('body-medium'),
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        self.orch_rag_btn.pack(pady=(5, 0))
+
+        # Initial welcome message with Jarvis capabilities
+        welcome_msg = "✨ Welcome to AI Assistant (Jarvis Mode)!\n\n"
+
+        # Show Jarvis status
+        if self.mongo_memory and self.mongo_memory.available:
+            welcome_msg += "🟢 Persistent Memory: Connected to MongoDB\n"
+            welcome_msg += "   Your conversations are saved and can resume across sessions\n\n"
+        else:
+            welcome_msg += "🔴 Persistent Memory: Using local storage\n"
+            welcome_msg += "   Install MongoDB for full Jarvis features\n\n"
+
+        if self.context_engine.is_monitoring:
+            welcome_msg += "👁️ Context Awareness: Active\n"
+            welcome_msg += "   I can see what you're working on and adapt responses\n\n"
+
+        welcome_msg += (
+            "I can help you with:\n"
+            "• Answering questions (with context awareness)\n"
+            "• Writing and debugging code\n"
+            "• Explaining complex topics (using advanced reasoning)\n"
+            "• Creating content\n"
+            "• Multi-turn conversations (I remember our chat!)\n"
+            "• And much more!\n\n"
+            "Type your message below and press Send or Enter.\n\n"
+        )
+
+        self._append_to_orch_response(welcome_msg, "system")
+
     def create_history_panel(self):
         """Create the history panel"""
         self.history_panel = ctk.CTkFrame(self.main_content)
@@ -2572,14 +3135,19 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             # Progress callback to update UI
             def progress_callback(message):
                 self.after(0, lambda: self.edit_word_count_label.configure(text=f"✨ {message}"))
-            
-            # Call AI provider
-            result = self.ai_provider_manager.enhance_text(
+
+            # Call Prime-Chaos adapter for stability-aware enhancement
+            result, stability = self.prime_chaos_adapter.enhance_text_with_stability(
                 text,
                 provider,
                 progress_callback=progress_callback
             )
-            
+
+            # Add stability metadata to result
+            result['stability_score'] = stability.value
+            result['confidence_level'] = stability.confidence_level()
+            result['drift'] = stability.drift
+
             # Update UI on main thread
             self.after(0, lambda: self._handle_editor_ai_enhancement_result(result))
             
@@ -2775,14 +3343,19 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         try:
             # Create custom prompt
             custom_prompt = f"{instruction}\n\nText to process:\n{text}"
-            
-            # Use AI provider with custom instruction
-            result = self.ai_provider_manager.enhance_text(
+
+            # Use Prime-Chaos adapter for stability-aware enhancement
+            result, stability = self.prime_chaos_adapter.enhance_text_with_stability(
                 custom_prompt,
                 provider,
                 progress_callback=lambda msg: self.after(0, lambda: self.prompt_status_label.configure(text=msg, text_color="#fbbf24"))
             )
-            
+
+            # Add stability metadata to result
+            result['stability_score'] = stability.value
+            result['confidence_level'] = stability.confidence_level()
+            result['drift'] = stability.drift
+
             # Update UI on main thread
             self.after(0, lambda: self._handle_ai_prompt_result(result))
             
@@ -3129,18 +3702,46 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Language selection
         lang_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
         lang_frame.pack(fill="x", padx=20, pady=12)
-        
+
         ctk.CTkLabel(lang_frame, text="Language:", width=150).pack(side="left")
         self.language_combo = ModernComboBox(
             lang_frame,
-            values=["English", "Spanish", "French", "German", "Italian", 
+            values=["English", "Spanish", "French", "German", "Italian",
                    "Portuguese", "Chinese", "Japanese", "Auto-detect"],
             width=200,
             command=self.on_language_change
         )
         self.language_combo.set(self.settings_manager.get_setting("language", "English"))
         self.language_combo.pack(side="left", padx=10)
-        
+
+        # Context Mode selection
+        mode_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
+        mode_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(mode_frame, text="Context Mode:", width=150).pack(side="left")
+        mode_values = [mode['name'] for mode in self.mode_manager.get_all_modes()]
+        self.mode_combo = ModernComboBox(
+            mode_frame,
+            values=mode_values,
+            width=200,
+            command=self.on_context_mode_change
+        )
+        # Set current mode
+        current_mode_info = self.mode_manager.get_mode_info(self.mode_manager.get_current_mode())
+        self.mode_combo.set(current_mode_info['name'])
+        self.mode_combo.pack(side="left", padx=10)
+
+        # Context mode info with icon
+        current_mode = self.mode_manager.get_current_mode()
+        mode_info_text = f"{self.mode_manager.get_mode_info(current_mode)['icon']} {self.mode_manager.get_mode_info(current_mode)['description']}"
+        self.mode_info_label = ctk.CTkLabel(
+            mode_frame,
+            text=mode_info_text,
+            font=("Inter", 11),
+            text_color="#888888"
+        )
+        self.mode_info_label.pack(side="left", padx=10)
+
         # Model selection
         model_frame = ctk.CTkFrame(trans_section, fg_color="transparent")
         model_frame.pack(fill="x", padx=20, pady=12)
@@ -3363,10 +3964,16 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Get available audio devices
         devices = self.audio_recorder.get_input_devices()
         device_names = [d['name'] for d in devices]
-        
+
+        # Always include "Default" as the first option (uses Windows default input device)
+        if device_names:
+            device_names = ["Default"] + device_names
+        else:
+            device_names = ["Default"]
+
         self.device_combo = ModernComboBox(
             device_frame,
-            values=device_names if device_names else ["Default"],
+            values=device_names,
             width=300,
             command=self.on_device_change
         )
@@ -3374,7 +3981,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         if current_device in device_names:
             self.device_combo.set(current_device)
         else:
-            self.device_combo.set(device_names[0] if device_names else "Default")
+            self.device_combo.set("Default")
         self.device_combo.pack(side="left", padx=10)
         
         # Sample rate
@@ -3429,6 +4036,56 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         if self.settings_manager.get_setting("include_timestamps", True):
             self.timestamp_switch.select()
         self.timestamp_switch.pack(side="left", padx=10)
+
+        # History Log Settings
+        history_section = ModernCard(settings_scroll, elevation='medium')
+        history_section.pack(fill="x", pady=(0, 16))
+
+        ctk.CTkLabel(
+            history_section,
+            text="History Log",
+            font=self.typography_manager.get_font('heading')
+        ).pack(anchor="w", padx=20, pady=(20, 16))
+
+        history_entries = len(self.history_manager.get_entries())
+        history_file_path = os.path.abspath(self.history_manager.history_file)
+        history_summary = (
+            f"{history_entries} saved entr{'y' if history_entries == 1 else 'ies'}\n"
+            f"Stored in: {history_file_path}"
+        )
+        self.history_log_summary_label = ctk.CTkLabel(
+            history_section,
+            text=history_summary,
+            font=self.typography_manager.get_font('caption'),
+            text_color="#a0a0a0",
+            justify="left",
+            wraplength=650
+        )
+        self.history_log_summary_label.pack(anchor="w", padx=20, pady=(0, 12))
+
+        history_actions = ctk.CTkFrame(history_section, fg_color="transparent")
+        history_actions.pack(fill="x", padx=20, pady=(0, 20))
+
+        ctk.CTkButton(
+            history_actions,
+            text="Export Markdown Log",
+            width=180,
+            command=lambda: self.export_history_log("md")
+        ).pack(side="left", padx=(0, 10))
+
+        ctk.CTkButton(
+            history_actions,
+            text="Export Text Log",
+            width=160,
+            command=lambda: self.export_history_log("txt")
+        ).pack(side="left", padx=(0, 10))
+
+        ctk.CTkButton(
+            history_actions,
+            text="Open Data Folder",
+            width=150,
+            command=self.open_history_folder
+        ).pack(side="left")
 
         # Hotkey & Recording Settings
         hotkey_section = ModernCard(settings_scroll, elevation='medium')
@@ -3492,7 +4149,7 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Quick insert description
         quick_insert_desc = ctk.CTkLabel(
             quick_insert_section,
-            text="Press a global shortcut to record from anywhere and automatically insert transcribed text into your active application",
+            text="Press a global shortcut to record from anywhere and automatically insert transcribed text into your active application.\nDefault: Ctrl+Shift+Space | Terminal-safe shortcut: F8 (works everywhere, no conflicts)",
             font=self.typography_manager.get_font('caption'),
             text_color="#a0a0a0",
             wraplength=600,
@@ -3575,10 +4232,32 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.overlay_position_combo.set(current_position.capitalize())
         self.overlay_position_combo.pack(side="left", padx=10)
 
+        # Terminal-safe shortcut setting
+        shortcut_frame = ctk.CTkFrame(quick_insert_section, fg_color="transparent")
+        shortcut_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(shortcut_frame, text="Quick Shortcut:", width=150).pack(side="left")
+        self.quick_shortcut_combo = ModernComboBox(
+            shortcut_frame,
+            values=["F8", "F9", "F10", "F12", "None (disable)"],
+            width=200,
+            command=self.on_quick_shortcut_change
+        )
+        current_shortcut = self.settings_manager.get_setting("quick_insert_shortcut", "F8")
+        self.quick_shortcut_combo.set(current_shortcut if current_shortcut else "None (disable)")
+        self.quick_shortcut_combo.pack(side="left", padx=10)
+
+        ctk.CTkLabel(
+            shortcut_frame,
+            text="Terminal-safe",
+            font=self.typography_manager.get_font('caption'),
+            text_color="#4ade80"
+        ).pack(side="left", padx=5)
+
         # Quick insert info
         quick_insert_info = ctk.CTkLabel(
             quick_insert_section,
-            text="💡 Works in any application - terminal, browser, text editor, etc. Press Ctrl+Shift+Space to record from anywhere!",
+            text="💡 F8 works everywhere — terminals, browsers, editors. No modifier conflicts. Ctrl+Shift+Space also works.",
             font=self.typography_manager.get_font('caption'),
             text_color="#a0a0a0",
             wraplength=600,
@@ -4020,6 +4699,30 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             command=self.save_elevenlabs_key
         ).pack(side="left", padx=5)
 
+        # Language selection
+        language_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
+        language_frame.pack(fill="x", padx=20, pady=12)
+
+        ctk.CTkLabel(language_frame, text="Language:", width=150).pack(side="left")
+        self.tts_language_combo = ModernComboBox(
+            language_frame,
+            values=["English"],  # Will be populated when voices are loaded
+            width=200,
+            command=self.on_tts_language_change
+        )
+        current_language = self.settings_manager.get_setting("tts_language", "English")
+        self.tts_language_combo.set(current_language)
+        self.tts_language_combo.pack(side="left", padx=10)
+
+        # Info label for language
+        language_info = ctk.CTkLabel(
+            language_frame,
+            text="Filter voices by language",
+            font=("Inter", 11),
+            text_color="#888888"
+        )
+        language_info.pack(side="left", padx=10)
+
         # Voice selection
         voice_frame = ctk.CTkFrame(ai_section, fg_color="transparent")
         voice_frame.pack(fill="x", padx=20, pady=12)
@@ -4199,32 +4902,41 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
     def show_panel(self, panel_name):
         """Show the selected panel and hide others"""
-        # Hide all panels
-        self.record_panel.pack_forget()
-        self.history_panel.pack_forget()
-        self.dictionary_panel.pack_forget()
-        self.edit_panel.pack_forget()
-        self.settings_panel.pack_forget()
-        self.help_panel.pack_forget()
+        if panel_name not in self._panel_builders:
+            self.logger.warning(f"Unknown or disabled panel requested: {panel_name}")
+            return
+
+        # Hide all created panels
+        for current_panel in self._panel_builders:
+            panel = getattr(self, f"{current_panel}_panel", None)
+            if panel is not None:
+                panel.pack_forget()
+
+        selected_panel = self._ensure_panel_created(panel_name)
+        if selected_panel is None:
+            self.logger.warning(f"Failed to create panel: {panel_name}")
+            return
 
         # Set active navigation item with animation
         self.sidebar.set_active(panel_name)
 
         # Show selected panel
         if panel_name == "record":
-            self.record_panel.pack(fill="both", expand=True)
+            selected_panel.pack(fill="both", expand=True)
+        elif panel_name == "orchestration":
+            selected_panel.pack(fill="both", expand=True)
         elif panel_name == "history":
-            self.history_panel.pack(fill="both", expand=True)
+            selected_panel.pack(fill="both", expand=True)
             self.refresh_history()
         elif panel_name == "dictionary":
-            self.dictionary_panel.pack(fill="both", expand=True)
+            selected_panel.pack(fill="both", expand=True)
             self.refresh_dictionary()
         elif panel_name == "edit":
-            self.edit_panel.pack(fill="both", expand=True)
+            selected_panel.pack(fill="both", expand=True)
         elif panel_name == "settings":
-            self.settings_panel.pack(fill="both", expand=True)
+            selected_panel.pack(fill="both", expand=True)
         elif panel_name == "help":
-            self.help_panel.pack(fill="both", expand=True)
+            selected_panel.pack(fill="both", expand=True)
     
     def on_keyboard_press(self, event):
         """Handle Ctrl+Spacebar press - start recording"""
@@ -4513,14 +5225,19 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             # Progress callback to update UI
             def progress_callback(message):
                 self.after(0, lambda: self.show_action_feedback(f"✨ {message}", "#fbbf24"))
-            
-            # Call AI provider
-            result = self.ai_provider_manager.enhance_text(
+
+            # Call Prime-Chaos adapter for stability-aware enhancement
+            result, stability = self.prime_chaos_adapter.enhance_text_with_stability(
                 text,
                 provider,
                 progress_callback=progress_callback
             )
-            
+
+            # Add stability metadata to result
+            result['stability_score'] = stability.value
+            result['confidence_level'] = stability.confidence_level()
+            result['drift'] = stability.drift
+
             # Update UI on main thread
             self.after(0, lambda: self._handle_ai_enhancement_result(result))
             
@@ -5373,15 +6090,90 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         
         # Hide after duration
         self.after(duration, lambda: self.settings_feedback_label.place_forget())
+
+    def export_history_log(self, export_format="md"):
+        """Export persisted history as a lightweight text or markdown log."""
+        entries = self.history_manager.get_entries()
+        if not entries:
+            self.show_settings_feedback("No history entries to export")
+            return
+
+        extension = ".md" if export_format == "md" else ".txt"
+        file_type = "Markdown files" if export_format == "md" else "Text files"
+        default_name = f"wisperflow-history-{datetime.now().strftime('%Y%m%d_%H%M%S')}{extension}"
+
+        filepath = filedialog.asksaveasfilename(
+            title="Export History Log",
+            defaultextension=extension,
+            initialfile=default_name,
+            filetypes=[(file_type, f"*{extension}"), ("All files", "*.*")]
+        )
+        if not filepath:
+            return
+
+        try:
+            self.history_manager.export_history_log(filepath, export_format)
+            self.show_settings_feedback(f"History log exported to {os.path.basename(filepath)}", duration=3000)
+        except Exception as e:
+            self.logger.error(f"Failed to export history log: {e}", exc_info=True)
+            self.show_settings_feedback("Failed to export history log", duration=3000)
+
+    def open_history_folder(self):
+        """Open the folder containing persisted history data."""
+        history_dir = os.path.abspath(os.path.dirname(self.history_manager.history_file))
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(history_dir)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", history_dir])
+            else:
+                subprocess.Popen(["xdg-open", history_dir])
+            self.show_settings_feedback("Opened history data folder")
+        except Exception as e:
+            self.logger.error(f"Failed to open history folder: {e}", exc_info=True)
+            self.show_settings_feedback("Could not open history folder", duration=3000)
     
     def on_language_change(self, value):
         self.settings_manager.set_setting("language", value)
         self.show_settings_feedback(f"Language set to {value}")
-    
+
+    def on_context_mode_change(self, value):
+        """Handle context mode change"""
+        # Find the mode enum from the display name
+        mode_enum = None
+        for mode in TranscriptionMode:
+            if self.mode_manager.get_mode_info(mode)['name'] == value:
+                mode_enum = mode
+                break
+
+        if mode_enum:
+            # Set the mode
+            self.mode_manager.set_mode(mode_enum)
+            # Save to settings
+            self.settings_manager.set_setting("context_mode", mode_enum.value)
+            # Update info label in settings
+            mode_info = self.mode_manager.get_mode_info(mode_enum)
+            if hasattr(self, 'mode_info_label'):
+                mode_info_text = f"{mode_info['icon']} {mode_info['description']}"
+                self.mode_info_label.configure(text=mode_info_text)
+            # Update mode indicator badge in record panel
+            if hasattr(self, 'mode_indicator_label'):
+                self.mode_indicator_label.configure(
+                    text=f"{mode_info['icon']} {mode_info['name']}",
+                    text_color=mode_info['color']
+                )
+            # Show feedback
+            self.show_settings_feedback(f"Context mode: {mode_info['name']}")
+            self.logger.info(f"Context mode changed to: {mode_info['name']}")
+
     def on_model_change(self, value):
         self.settings_manager.set_setting("model", value)
         # Reload transcription engine with new model
-        self.transcription_engine = TranscriptionEngine(self.settings_manager, self.dictionary_manager)
+        self.transcription_engine = TranscriptionEngine(
+            self.settings_manager,
+            self.dictionary_manager,
+            self.mode_manager
+        )
         self.show_settings_feedback(f"Model changed to {value}")
 
     def on_whisper_mode_change(self, value):
@@ -5583,16 +6375,34 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             self.show_settings_feedback("❌ Please enter an API key")
 
     def refresh_tts_voices(self):
-        """Refresh the list of available TTS voices"""
+        """Refresh the list of available TTS voices and languages"""
         try:
+            # Get all voices from API
             voices = self.tts_manager.get_available_voices()
 
             if voices:
-                voice_names = [f"{v['name']} ({v['voice_id'][:8]}...)" for v in voices]
+                # Update language dropdown
+                languages = self.tts_manager.get_supported_languages()
+                if languages:
+                    # Add "All Languages" option
+                    language_options = ["All Languages"] + languages
+                    self.tts_language_combo.configure(values=language_options)
+
+                # Get current language filter
+                current_language = self.settings_manager.get_setting("tts_language", "English")
+
+                # Filter voices by language (unless "All Languages" is selected)
+                if current_language == "All Languages":
+                    filtered_voices = voices
+                else:
+                    filtered_voices = self.tts_manager.get_voices_by_language(current_language)
+
+                # Create voice display names with language indicator
+                voice_names = [f"{v['name']} [{v.get('language', 'Unknown')}]" for v in filtered_voices]
                 self.tts_voice_combo.configure(values=voice_names)
 
                 # Store voice mapping for later use
-                self.tts_voice_map = {f"{v['name']} ({v['voice_id'][:8]}...)": v['voice_id'] for v in voices}
+                self.tts_voice_map = {f"{v['name']} [{v.get('language', 'Unknown')}]": v['voice_id'] for v in filtered_voices}
 
                 # Select current voice if set
                 current_voice_id = self.settings_manager.get_setting("elevenlabs_voice_id", "")
@@ -5623,8 +6433,55 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
             voice_id = self.tts_voice_map[value]
             self.settings_manager.set_setting("elevenlabs_voice_id", voice_id)
             self.tts_manager.voice_id = voice_id
-            self.show_settings_feedback(f"✓ Voice changed to: {value.split(' (')[0]}")
+            # Extract just the voice name (before the language bracket)
+            voice_name = value.split(' [')[0]
+            self.show_settings_feedback(f"✓ Voice changed to: {voice_name}")
             self.logger.info(f"TTS voice changed to: {voice_id}")
+
+    def on_tts_language_change(self, value):
+        """Handle TTS language selection change"""
+        self.settings_manager.set_setting("tts_language", value)
+        self.logger.info(f"TTS language filter changed to: {value}")
+
+        # Refresh voice list with new language filter
+        try:
+            voices = self.tts_manager.get_available_voices()
+
+            if voices:
+                # Filter voices by language
+                if value == "All Languages":
+                    filtered_voices = voices
+                else:
+                    filtered_voices = self.tts_manager.get_voices_by_language(value)
+
+                if filtered_voices:
+                    # Create voice display names with language indicator
+                    voice_names = [f"{v['name']} [{v.get('language', 'Unknown')}]" for v in filtered_voices]
+                    self.tts_voice_combo.configure(values=voice_names)
+
+                    # Store voice mapping
+                    self.tts_voice_map = {f"{v['name']} [{v.get('language', 'Unknown')}]": v['voice_id'] for v in filtered_voices}
+
+                    # Try to maintain current voice selection if it's in the filtered list
+                    current_voice_id = self.settings_manager.get_setting("elevenlabs_voice_id", "")
+                    voice_found = False
+                    if current_voice_id:
+                        for display_name, vid in self.tts_voice_map.items():
+                            if vid == current_voice_id:
+                                self.tts_voice_combo.set(display_name)
+                                voice_found = True
+                                break
+
+                    if not voice_found and voice_names:
+                        self.tts_voice_combo.set(voice_names[0])
+
+                    self.show_settings_feedback(f"✓ Filtered to {len(filtered_voices)} {value} voice(s)")
+                else:
+                    self.tts_voice_combo.configure(values=[f"(No {value} voices available)"])
+                    self.show_settings_feedback(f"⚠ No voices found for {value}")
+        except Exception as e:
+            self.logger.error(f"Error filtering voices by language: {e}")
+            self.show_settings_feedback(f"❌ Error filtering voices: {str(e)}")
 
     def test_tts_voice(self):
         """Test the currently selected TTS voice"""
@@ -5780,22 +6637,32 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         self.logger.info(f"Overlay position changed to: {position}")
         print(f"Overlay position: {position.capitalize()}")
 
+    def on_quick_shortcut_change(self, value):
+        """Handle quick insert shortcut key change"""
+        shortcut = None if "None" in value else value
+        self.settings_manager.set_setting("quick_insert_shortcut", shortcut)
+        # Reload hotkeys to pick up new shortcut
+        self.hotkey_manager.reload_hotkeys()
+        self.logger.info(f"Quick insert shortcut changed to: {shortcut or 'disabled'}")
+        self.show_settings_feedback(f"Quick shortcut: {shortcut or 'disabled'}")
+
     def update_local_hotkey_bindings(self):
         """Update local hotkey bindings based on recording mode"""
         recording_mode = self.settings_manager.get_setting("recording_mode", "toggle")
 
-        # Unbind existing handlers
-        self.unbind("<Control-space>")
-        self.unbind("<KeyRelease-space>")
+        # Bind globally within the app so the shortcut still works when a child
+        # textbox or input control has focus.
+        self.unbind_all("<Control-space>")
+        self.unbind_all("<KeyRelease-space>")
 
         if recording_mode == "hold":
             # Hold mode: bind press and release
-            self.bind("<Control-space>", self.on_keyboard_press)
-            self.bind("<KeyRelease-space>", self.on_keyboard_release)
+            self.bind_all("<Control-space>", self.on_keyboard_press)
+            self.bind_all("<KeyRelease-space>", self.on_keyboard_release)
             self.logger.info("Local hotkey set to hold mode")
         else:
             # Toggle mode: bind only press for toggle
-            self.bind("<Control-space>", self.on_keyboard_toggle)
+            self.bind_all("<Control-space>", self.on_keyboard_toggle)
             self.logger.info("Local hotkey set to toggle mode")
 
     def open_log_viewer(self):
@@ -6555,7 +7422,1137 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 self.transcription_engine.reload_dictionary()
                 self.refresh_dictionary()
                 self.show_action_feedback("Dictionary cleared", "#4ade80")
-    
+
+    # ============================================================
+    # ORCHESTRATION HANDLER METHODS
+    # ============================================================
+
+    def send_orchestration_request(self):
+        """Handle text-based orchestration request with optional images"""
+        user_input = self.orch_input.get("1.0", "end").strip()
+
+        if not user_input:
+            return
+
+        # Check if orchestration engine is available
+        if not self.orchestration_engine:
+            self._append_to_orch_response(
+                "⚠️ Orchestration engine not available. Please ensure all AI dependencies are installed.\n",
+                "error"
+            )
+            return
+
+        # Clear input
+        self.orch_input.delete("1.0", "end")
+
+        # Add user message to display
+        image_indicator = f" 📷×{len(self.pending_images)}" if self.pending_images else ""
+        self._append_to_orch_response(f"\n🧑 You{image_indicator}: {user_input}\n", "user")
+
+        # Show current context if available (Jarvis feature!)
+        if self.context_engine and self.context_engine.get_context_for_ai():
+            context_info = self.context_engine.get_context_for_ai()
+            self._append_to_orch_response(f"[🔍 Context: {context_info}]\n", "context")
+
+        # Capture images before clearing
+        images_to_send = self.pending_images.copy()
+
+        # Clear pending images and hide preview
+        self.pending_images.clear()
+        self.image_preview_frame.pack_forget()
+        for widget in self.image_preview_container.winfo_children():
+            widget.destroy()
+
+        # Disable send button during processing
+        self.orch_send_btn.configure(state="disabled", text="Thinking...")
+
+        # Process in background
+        def process():
+            try:
+                # Inject smart context if enabled and available
+                enriched_input = user_input
+                if self.smart_context and self.settings_manager.get_setting('smart_context_auto_inject', True):
+                    try:
+                        enriched_input = self.smart_context.get_context_for_query(
+                            user_query=user_input,
+                            force_capture=False  # Use cached if available
+                        )
+                        self.logger.info("Smart context injected into query")
+                    except Exception as e:
+                        self.logger.warning(f"Failed to inject smart context: {e}")
+                        # Continue with original input if context injection fails
+
+                response = self.orchestration_engine.process(
+                    user_input=enriched_input,
+                    images=images_to_send if images_to_send else None,
+                    progress_callback=lambda msg: self.after(0,
+                        lambda m=msg: self._append_to_orch_response(f"[{m}]\n", "system"))
+                )
+
+                # Update UI on main thread
+                self.after(0, lambda r=response: self._handle_orch_response(r))
+            except Exception as e:
+                self.logger.error(f"Orchestration error: {e}", exc_info=True)
+                self.after(0, lambda e=e: self._handle_orch_error(str(e)))
+
+        threading.Thread(target=process, daemon=True).start()
+
+    def _handle_orch_response(self, response):
+        """Handle orchestration response"""
+        # Re-enable send button
+        self.orch_send_btn.configure(state="normal", text="Send")
+
+        if response['success']:
+            # Display response
+            self._append_to_orch_response(f"🤖 Assistant: {response['text']}\n", "assistant")
+
+            # Speak if requested
+            if response.get('should_speak') and self.tts_manager:
+                try:
+                    self.tts_manager.speak(response['text'])
+                except Exception as e:
+                    self.logger.error(f"TTS error: {e}")
+
+            # Show enhanced Jarvis metadata
+            metadata = response.get('metadata', {})
+            meta_parts = []
+
+            # Model and complexity
+            model = metadata.get('model', 'unknown')
+            complexity = metadata.get('complexity', '?')
+            meta_parts.append(f"Model: {model}")
+            meta_parts.append(f"Complexity: {complexity}/10")
+
+            # Show if this was a follow-up conversation
+            if metadata.get('is_followup'):
+                meta_parts.append("📝 Follow-up")
+
+            # Show if context was injected
+            if self.context_engine and self.context_engine.get_context_for_ai():
+                context_text = self.context_engine.get_context_for_ai()
+                meta_parts.append(f"Context: {context_text[:50]}...")
+
+            # Show if reasoning layer was used
+            if metadata.get('has_reasoning'):
+                meta_parts.append("🧠 Advanced Reasoning")
+
+            # Show if saved to MongoDB
+            if self.mongo_memory and self.mongo_memory.available:
+                meta_parts.append("💾 Saved")
+
+            model_info = f"[{' | '.join(meta_parts)}]\n"
+            self._append_to_orch_response(model_info, "meta")
+        else:
+            self._append_to_orch_response(f"❌ Error: {response['text']}\n", "error")
+
+    def _handle_orch_error(self, error_msg):
+        """Handle orchestration error"""
+        self.orch_send_btn.configure(state="normal", text="Send")
+        self._append_to_orch_response(f"❌ Error: {error_msg}\n", "error")
+
+    def _append_to_orch_response(self, text, role="assistant"):
+        """Append text to orchestration response display"""
+        self.orch_response.configure(state="normal")
+        self.orch_response.insert("end", text)
+        self.orch_response.configure(state="disabled")
+        self.orch_response.see("end")
+
+    def clear_orchestration_conversation(self):
+        """Clear orchestration conversation"""
+        if self.orchestration_engine:
+            self.orchestration_engine.clear_conversation()
+        self.orch_response.configure(state="normal")
+        self.orch_response.delete("1.0", "end")
+        self.orch_response.configure(state="disabled")
+
+        clear_msg = "✨ Conversation cleared. Starting fresh!\n\n"
+
+        # Note: MongoDB still has history if user wants to browse it later
+        if self.mongo_memory and self.mongo_memory.available:
+            clear_msg += "💾 Note: Previous conversations are still saved in MongoDB\n\n"
+
+        clear_msg += (
+            "I can help you with:\n"
+            "• Answering questions (with context awareness)\n"
+            "• Writing and debugging code\n"
+            "• Explaining complex topics\n"
+            "• Creating content\n"
+            "• Multi-turn conversations\n"
+            "• And much more!\n\n"
+        )
+
+        self._append_to_orch_response(clear_msg, "system")
+
+    # ============================================================
+    # IMAGE UPLOAD AND VISION METHODS
+    # ============================================================
+
+    def upload_image_for_ai(self):
+        """Handle image upload for vision AI"""
+        file_types = [
+            ("Image files", "*.jpg *.jpeg *.png *.webp *.gif *.bmp"),
+            ("All files", "*.*")
+        ]
+
+        file_path = filedialog.askopenfilename(
+            title="Upload Image",
+            filetypes=file_types
+        )
+
+        if not file_path:
+            return
+
+        # Validate file format
+        if not self.image_handler.validate_format(file_path):
+            self.logger.error(f"Unsupported image format: {file_path}")
+            self._append_to_orch_response("❌ Unsupported image format. Please use JPG, PNG, WebP, GIF, or BMP.\n", "error")
+            return
+
+        # Upload and encode image
+        result = self.image_handler.upload_image(file_path)
+
+        if result['success']:
+            # Add to pending images
+            self.pending_images.append(result['data'])
+            self.logger.info(f"Image uploaded: {result['file_name']}")
+
+            # Show image preview
+            self._add_image_preview(result)
+        else:
+            self.logger.error(f"Image upload failed: {result['error']}")
+            self._append_to_orch_response(f"❌ {result['error']}\n", "error")
+
+    def _add_image_preview(self, image_data):
+        """Add image thumbnail to preview area"""
+        # Show preview frame if hidden
+        if not self.image_preview_frame.winfo_ismapped():
+            self.image_preview_frame.pack(fill="x", padx=20, pady=(0, 10), before=self.orch_input.master.master)
+
+        # Create thumbnail container
+        thumb_frame = ctk.CTkFrame(
+            self.image_preview_container,
+            fg_color=self.theme_manager.get_color('surface_hover'),
+            corner_radius=8,
+            width=80,
+            height=80
+        )
+        thumb_frame.pack(side="left", padx=5)
+        thumb_frame.pack_propagate(False)
+
+        # Image info label
+        img_name = image_data.get('file_name', 'image')
+        img_size = image_data.get('size', (0, 0))
+        info_label = ctk.CTkLabel(
+            thumb_frame,
+            text=f"📷\n{img_name[:10]}\n{img_size[0]}×{img_size[1]}",
+            font=self.typography_manager.get_font('caption'),
+            text_color=self.theme_manager.get_color('text_secondary')
+        )
+        info_label.pack(expand=True)
+
+        # Remove button
+        remove_btn = ctk.CTkButton(
+            thumb_frame,
+            text="×",
+            command=lambda idx=len(self.pending_images)-1: self._remove_image_preview(idx),
+            width=20,
+            height=20,
+            fg_color="red",
+            hover_color="darkred"
+        )
+        remove_btn.place(relx=1.0, rely=0.0, anchor="ne", x=-2, y=2)
+
+    def _remove_image_preview(self, index):
+        """Remove image from pending list"""
+        if 0 <= index < len(self.pending_images):
+            self.pending_images.pop(index)
+
+            # Rebuild preview
+            for widget in self.image_preview_container.winfo_children():
+                widget.destroy()
+
+            # Hide preview if no images left
+            if not self.pending_images:
+                self.image_preview_frame.pack_forget()
+            else:
+                # Re-add remaining images
+                # Note: In production, you'd want to store image_data separately
+                # For now, we'll just show a simple counter
+                for i, img_data in enumerate(self.pending_images):
+                    thumb_frame = ctk.CTkFrame(
+                        self.image_preview_container,
+                        fg_color=self.theme_manager.get_color('surface_hover'),
+                        corner_radius=8,
+                        width=80,
+                        height=80
+                    )
+                    thumb_frame.pack(side="left", padx=5)
+                    thumb_frame.pack_propagate(False)
+
+                    info_label = ctk.CTkLabel(
+                        thumb_frame,
+                        text=f"📷\nImage {i+1}",
+                        font=self.typography_manager.get_font('caption'),
+                        text_color=self.theme_manager.get_color('text_secondary')
+                    )
+                    info_label.pack(expand=True)
+
+                    remove_btn = ctk.CTkButton(
+                        thumb_frame,
+                        text="×",
+                        command=lambda idx=i: self._remove_image_preview(idx),
+                        width=20,
+                        height=20,
+                        fg_color="red",
+                        hover_color="darkred"
+                    )
+                    remove_btn.place(relx=1.0, rely=0.0, anchor="ne", x=-2, y=2)
+
+    # ============================================================
+    # VOICE MODE METHODS
+    # ============================================================
+
+    def toggle_voice_mode(self):
+        """Toggle voice mode on/off"""
+        if not self.voice_manager or not self.voice_overlay:
+            self.logger.info("Voice mode is disabled in slim app mode")
+            return
+        if self.voice_manager.is_active:
+            self._close_voice_mode()
+        else:
+            self._open_voice_mode()
+
+    def _open_voice_mode(self):
+        """Open voice mode overlay"""
+        if not self.voice_manager or not self.voice_overlay:
+            return
+        self.logger.info("Opening voice mode")
+
+        # Activate voice manager
+        self.voice_manager.activate()
+
+        # Show overlay
+        self.voice_overlay.show()
+
+        # Update button
+        self.orch_voice_btn.configure(
+            text="🎤 Active",
+            fg_color="#2ecc71",
+            hover_color="#27ae60"
+        )
+
+        # Add to conversation display
+        self._append_to_orch_response("\n🎤 Voice Mode activated! Press Ctrl+Space to talk.\n", "system")
+
+    def _close_voice_mode(self):
+        """Close voice mode overlay"""
+        if not self.voice_manager or not self.voice_overlay:
+            return
+        self.logger.info("Closing voice mode")
+
+        # Deactivate voice manager
+        self.voice_manager.deactivate()
+
+        # Hide overlay
+        self.voice_overlay.hide()
+
+        # Update button
+        self.orch_voice_btn.configure(
+            text="🎤 Voice",
+            fg_color=self.theme_manager.get_color('surface'),
+            hover_color=self.theme_manager.get_color('surface_hover')
+        )
+
+    def _handle_voice_state_change(self, state: VoiceState, message: str):
+        """Handle voice state changes"""
+        if not self.voice_overlay:
+            return
+        # Update overlay
+        self.voice_overlay.update_state(state, message)
+
+        self.logger.info(f"Voice state: {state.value} - {message}")
+
+    def _handle_voice_transcription(self, text: str):
+        """Handle voice transcription updates"""
+        if not self.voice_overlay:
+            return
+        # Update overlay
+        self.voice_overlay.update_transcription(text)
+
+        # Add to conversation display
+        self._append_to_orch_response(f"\n🧑 You (voice): {text}\n", "user")
+
+    def on_voice_hotkey_press(self):
+        """Handle voice mode hotkey press (PTT start)"""
+        if not self.voice_manager:
+            return
+        if self.voice_manager.is_active:
+            if self.voice_manager.is_recording:
+                # Already recording, ignore
+                return
+            else:
+                # Start listening
+                self.voice_manager.start_listening()
+
+    def on_voice_hotkey_release(self):
+        """Handle voice mode hotkey release (PTT end)"""
+        if not self.voice_manager:
+            return
+        if self.voice_manager.is_active and self.voice_manager.is_recording:
+            # Stop listening and process
+            self.voice_manager.stop_listening()
+
+    # ============================================================
+    # ANALYTICS DASHBOARD METHODS
+    # ============================================================
+
+    def open_analytics_dashboard(self):
+        """Open analytics dashboard window to show usage stats and Prime-Chaos savings"""
+        try:
+            from src.ui.analytics_dashboard import AnalyticsDashboard
+
+            # Create and show dashboard
+            dashboard = AnalyticsDashboard(
+                parent=self,
+                analytics_tracker=self.prime_chaos_adapter.analytics_tracker,
+                settings_manager=self.settings_manager
+            )
+
+            self.logger.info("Analytics dashboard opened")
+
+        except Exception as e:
+            self.logger.error(f"Failed to open analytics dashboard: {e}")
+            messagebox.showerror(
+                "Error",
+                f"Failed to open analytics dashboard:\n{str(e)}"
+            )
+
+    # ============================================================
+    # SMART CONTEXT (VISION) METHODS
+    # ============================================================
+
+    def analyze_screen_context(self):
+        """
+        Capture screenshot and analyze with GPT-4o Vision
+        Shows what AI can see on your screen
+        """
+        if not self.smart_context:
+            self._append_to_orch_response(
+                "⚠️ Smart Context not available. Vision features require optional dependencies.\n",
+                "error"
+            )
+            return
+
+        try:
+            self._append_to_orch_response("\n🔍 Analyzing your screen...\n", "system")
+
+            # Force capture new screenshot
+            smart_context = self.smart_context.build_smart_context(force_capture=True)
+
+            if not smart_context:
+                self._append_to_orch_response(
+                    "❌ Failed to capture screen context. Make sure Smart Context is enabled in settings.\n",
+                    "system"
+                )
+                return
+
+            # Show what AI sees
+            summary = self.smart_context.format_context_summary_for_ui()
+            self._append_to_orch_response(f"\n{summary}\n", "system")
+
+            # If vision analysis succeeded, show detailed context
+            if smart_context.screenshot_analysis:
+                analysis = smart_context.screenshot_analysis
+
+                self._append_to_orch_response(
+                    f"\n📊 Analysis Details:\n"
+                    f"   App: {smart_context.app_name}\n"
+                    f"   Activity: {analysis.activity}\n"
+                    f"   Language: {analysis.detected_language or 'N/A'}\n"
+                    f"   Summary: {analysis.context_summary}\n",
+                    "system"
+                )
+
+                # Show detected issues if any
+                if analysis.detected_issues:
+                    self._append_to_orch_response("\n🔴 Detected Issues:\n", "system")
+                    for issue in analysis.detected_issues:
+                        self._append_to_orch_response(f"   - {issue}\n", "system")
+
+                # Show visible text preview
+                if analysis.visible_text:
+                    preview = analysis.visible_text[:300]
+                    if len(analysis.visible_text) > 300:
+                        preview += "..."
+                    self._append_to_orch_response(
+                        f"\n📄 Visible Content:\n{preview}\n",
+                        "system"
+                    )
+
+            self._append_to_orch_response(
+                "\n✅ Context captured! Your next AI query will use this context automatically.\n",
+                "system"
+            )
+
+            self.logger.info("Screen context analyzed and displayed")
+
+        except Exception as e:
+            self.logger.error(f"Failed to analyze screen context: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error analyzing screen: {str(e)}\n",
+                "system"
+            )
+
+    # ============================================================
+    # COUNCIL MODE METHODS
+    # ============================================================
+
+    def consult_council(self):
+        """
+        Consult the AI Council - multi-model voting democracy
+        Asks 5 different AI models the same question and they vote on best answer
+        """
+        try:
+            # Get current input
+            user_query = self.orch_input.get("1.0", "end-1c").strip()
+
+            if not user_query:
+                self._append_to_orch_response(
+                    "\n⚠️ Please enter a question first, then click Council Mode.\n",
+                    "system"
+                )
+                return
+
+            # Clear input
+            self.orch_input.delete("1.0", "end")
+
+            # Show user's query
+            self._append_to_orch_response(f"\nYou: {user_query}\n\n", "user")
+
+            # Progress callback for updates
+            def progress_update(message: str):
+                self._append_to_orch_response(f"{message}\n", "system")
+                self.update_idletasks()
+
+            # Start council consultation
+            self._append_to_orch_response("🏛️ Assembling the Council...\n\n", "system")
+
+            # Get smart context if available
+            context = None
+            if self.smart_context and self.settings_manager.get_setting('smart_context_auto_inject', True):
+                try:
+                    smart_context = self.smart_context.build_smart_context(force_capture=False)
+                    if smart_context and smart_context.formatted_context:
+                        context = smart_context.formatted_context
+                        self.logger.info("Smart context added to council query")
+                except Exception as e:
+                    self.logger.warning(f"Failed to add smart context: {e}")
+
+            # Run async council consultation in thread
+            import threading
+            import asyncio
+
+            def run_council():
+                try:
+                    # Create new event loop for thread
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+
+                    # Run consultation
+                    result = loop.run_until_complete(
+                        self.council_mode.consult_council(
+                            query=user_query,
+                            context=context,
+                            progress_callback=progress_update
+                        )
+                    )
+
+                    # Display result
+                    self.after(0, lambda: self._display_council_result(result))
+
+                    loop.close()
+
+                except Exception as e:
+                    error_msg = f"❌ Council consultation failed: {str(e)}\n"
+                    self.after(0, lambda: self._append_to_orch_response(error_msg, "error"))
+                    self.logger.error(f"Council mode error: {e}", exc_info=True)
+
+            # Start in background thread
+            thread = threading.Thread(target=run_council, daemon=True)
+            thread.start()
+
+            self.logger.info("Council Mode consultation started")
+
+        except Exception as e:
+            self.logger.error(f"Failed to start council consultation: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error starting Council Mode: {str(e)}\n",
+                "system"
+            )
+
+    def _display_council_result(self, result):
+        """Display council voting result in chat"""
+        try:
+            # Show winner
+            self._append_to_orch_response(
+                f"\n{'='*60}\n"
+                f"🏆 COUNCIL DECISION\n"
+                f"{'='*60}\n\n",
+                "system"
+            )
+
+            self._append_to_orch_response(
+                f"Winner: {result.winner.emoji} {result.winner.name} ({result.winner.model})\n"
+                f"Votes: {result.votes_received}/{result.total_votes} ({result.confidence:.0%} confidence)\n"
+                f"Consensus: {'✅ Strong' if result.consensus else '⚠️ Split decision'}\n"
+                f"Time: {result.deliberation_time:.1f}s\n\n",
+                "system"
+            )
+
+            # Show winning answer
+            self._append_to_orch_response(
+                f"📜 Winning Answer:\n\n{result.winning_answer}\n\n",
+                "assistant"
+            )
+
+            # Show voting breakdown
+            self._append_to_orch_response("🗳️ Voting Details:\n", "system")
+
+            vote_counts = {}
+            for vote in result.all_votes:
+                voted_for = vote.voted_for
+                vote_counts[voted_for] = vote_counts.get(voted_for, 0) + 1
+
+            # Sort by vote count
+            sorted_votes = sorted(vote_counts.items(), key=lambda x: x[1], reverse=True)
+
+            for member_name, count in sorted_votes:
+                # Find the member
+                member = None
+                for response in result.all_responses:
+                    if response.member.name == member_name:
+                        member = response.member
+                        break
+
+                emoji = member.emoji if member else "❓"
+                self._append_to_orch_response(
+                    f"   {emoji} {member_name}: {count} vote(s)\n",
+                    "system"
+                )
+
+            # Show individual votes with reasoning
+            self._append_to_orch_response("\n💭 Vote Reasoning:\n", "system")
+            for vote in result.all_votes:
+                self._append_to_orch_response(
+                    f"   • {vote.voter} voted for {vote.voted_for}\n"
+                    f"     Reason: {vote.reasoning}\n",
+                    "system"
+                )
+
+            # Show all responses (expandable)
+            self._append_to_orch_response(
+                f"\n📚 All Council Responses ({len(result.all_responses)} members):\n",
+                "system"
+            )
+
+            for i, response in enumerate(result.all_responses, 1):
+                if response.success:
+                    votes = vote_counts.get(response.member.name, 0)
+                    self._append_to_orch_response(
+                        f"\n{i}. {response.member.emoji} {response.member.name} "
+                        f"({votes} vote{'s' if votes != 1 else ''}) - {response.response_time:.1f}s:\n"
+                        f"{response.answer[:200]}{'...' if len(response.answer) > 200 else ''}\n",
+                        "system"
+                    )
+                else:
+                    self._append_to_orch_response(
+                        f"\n{i}. {response.member.emoji} {response.member.name}: ❌ Failed ({response.error})\n",
+                        "system"
+                    )
+
+            self._append_to_orch_response(f"\n{'='*60}\n\n", "system")
+
+            self.logger.info("Council result displayed successfully")
+
+        except Exception as e:
+            self.logger.error(f"Failed to display council result: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error displaying result: {str(e)}\n",
+                "system"
+            )
+
+    # ============================================================
+    # DEEP RESEARCH MODE METHODS
+    # ============================================================
+
+    def start_deep_research(self):
+        """
+        Start Deep Research Mode - multi-round search expansion
+        Goes 3-5 rounds deep, generating follow-up questions and synthesizing findings
+        """
+        try:
+            # Get current input
+            user_query = self.orch_input.get("1.0", "end-1c").strip()
+
+            if not user_query:
+                self._append_to_orch_response(
+                    "\n⚠️ Please enter a research question first, then click Deep Research.\n",
+                    "system"
+                )
+                return
+
+            # Check if search is available
+            if not self.search_manager.is_available():
+                self._append_to_orch_response(
+                    "\n❌ Deep Research requires web search. Please configure Tavily API key in Settings.\n",
+                    "system"
+                )
+                return
+
+            # Clear input
+            self.orch_input.delete("1.0", "end")
+
+            # Show user's query
+            self._append_to_orch_response(f"\nYou: {user_query}\n\n", "user")
+
+            # Progress callback for updates
+            def progress_update(message: str):
+                self._append_to_orch_response(f"{message}\n", "system")
+                self.update_idletasks()
+
+            # Start deep research
+            self._append_to_orch_response("🔬 Deep Research Mode Active\n", "system")
+
+            # Run async research in thread
+            import threading
+            import asyncio
+
+            def run_research():
+                try:
+                    # Create new event loop for thread
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+
+                    # Run research
+                    result = loop.run_until_complete(
+                        self.deep_research.deep_research(
+                            query=user_query,
+                            max_rounds=5,
+                            min_rounds=3,
+                            max_sources_per_round=5,
+                            progress_callback=progress_update
+                        )
+                    )
+
+                    # Display result
+                    self.after(0, lambda: self._display_research_result(result))
+
+                    loop.close()
+
+                except Exception as e:
+                    error_msg = f"❌ Deep Research failed: {str(e)}\n"
+                    self.after(0, lambda: self._append_to_orch_response(error_msg, "error"))
+                    self.logger.error(f"Deep Research error: {e}", exc_info=True)
+
+            # Start in background thread
+            thread = threading.Thread(target=run_research, daemon=True)
+            thread.start()
+
+            self.logger.info("Deep Research started")
+
+        except Exception as e:
+            self.logger.error(f"Failed to start deep research: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error starting Deep Research: {str(e)}\n",
+                "system"
+            )
+
+    def _display_research_result(self, result):
+        """Display deep research result in chat"""
+        try:
+            # Show header
+            self._append_to_orch_response(
+                f"\n{'='*60}\n"
+                f"🔬 DEEP RESEARCH COMPLETE\n"
+                f"{'='*60}\n\n",
+                "system"
+            )
+
+            # Show research stats
+            self._append_to_orch_response(
+                f"Research Query: {result.original_query}\n"
+                f"Total Rounds: {result.total_rounds}\n"
+                f"Total Sources: {result.total_sources}\n"
+                f"Research Time: {result.research_time:.1f}s\n"
+                f"Confidence: {result.confidence:.0%}\n\n",
+                "system"
+            )
+
+            # Show comprehensive answer
+            self._append_to_orch_response(
+                f"📋 Comprehensive Answer:\n\n{result.comprehensive_answer}\n\n",
+                "assistant"
+            )
+
+            # Show research rounds
+            self._append_to_orch_response(
+                f"🔍 Research Rounds ({result.total_rounds}):\n",
+                "system"
+            )
+
+            for round_data in result.all_rounds:
+                self._append_to_orch_response(
+                    f"\nRound {round_data.round_number}: {round_data.query}\n"
+                    f"   Sources: {round_data.sources_found}\n"
+                    f"   Time: {round_data.round_time:.1f}s\n",
+                    "system"
+                )
+
+                # Show key findings
+                if round_data.key_findings:
+                    self._append_to_orch_response("   Key Findings:\n", "system")
+                    for finding in round_data.key_findings[:3]:
+                        self._append_to_orch_response(f"   • {finding[:100]}...\n", "system")
+
+                # Show follow-up questions generated
+                if round_data.follow_up_questions and round_data.round_number < result.total_rounds:
+                    self._append_to_orch_response("   Generated Questions:\n", "system")
+                    for question in round_data.follow_up_questions[:2]:
+                        self._append_to_orch_response(f"   ? {question[:80]}...\n", "system")
+
+            # Show sources (top 10)
+            all_sources = []
+            for round_data in result.all_rounds:
+                all_sources.extend(round_data.sources)
+
+            if all_sources:
+                self._append_to_orch_response(
+                    f"\n📚 Sources ({len(all_sources)} total, showing top 10):\n",
+                    "system"
+                )
+
+                for i, source in enumerate(all_sources[:10], 1):
+                    title = source.get('title', 'No title')
+                    url = source.get('url', '')
+                    self._append_to_orch_response(
+                        f"{i}. {title}\n   {url}\n",
+                        "system"
+                    )
+
+            self._append_to_orch_response(f"\n{'='*60}\n\n", "system")
+
+            self.logger.info("Research result displayed successfully")
+
+        except Exception as e:
+            self.logger.error(f"Failed to display research result: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error displaying result: {str(e)}\n",
+                "system"
+            )
+
+    def manage_rag(self):
+        """
+        Manage Local RAG - personal knowledge base
+        Shows dialog with options: Index Documents, Search Knowledge, View Stats
+        """
+        try:
+            # Check if RAG is available
+            if not self.local_rag or not self.local_rag.is_available():
+                self._append_to_orch_response(
+                    "\n❌ Local RAG is not available. Please install dependencies:\n"
+                    "  pip install chromadb sentence-transformers PyPDF2\n",
+                    "system"
+                )
+                return
+
+            # Show RAG management dialog
+            import tkinter.simpledialog as simpledialog
+            import tkinter.filedialog as filedialog
+            from tkinter import messagebox
+            from pathlib import Path
+
+            # Create dialog window
+            dialog = ctk.CTkToplevel(self)
+            dialog.title("🧠 Local RAG - Personal Knowledge Base")
+            dialog.geometry("500x400")
+            dialog.transient(self)
+            dialog.grab_set()
+
+            # Title
+            title_label = ctk.CTkLabel(
+                dialog,
+                text="🧠 Local RAG Manager",
+                font=self.typography_manager.get_font('heading-large')
+            )
+            title_label.pack(pady=20)
+
+            # Stats display
+            stats = self.local_rag.get_stats()
+            stats_text = (
+                f"Status: {'✅ Ready' if stats['available'] else '❌ Not Available'}\n"
+                f"Total Documents: {stats['total_documents']:,} chunks\n"
+                f"Storage: {stats.get('data_dir', 'N/A')}"
+            )
+            stats_label = ctk.CTkLabel(
+                dialog,
+                text=stats_text,
+                font=self.typography_manager.get_font('body-medium'),
+                justify="left"
+            )
+            stats_label.pack(pady=10)
+
+            # Button container
+            btn_frame = ctk.CTkFrame(dialog)
+            btn_frame.pack(pady=20, padx=20, fill="both", expand=True)
+
+            # Index Documents button
+            def index_docs():
+                directory = filedialog.askdirectory(
+                    title="Select Directory to Index",
+                    initialdir=str(Path.home())
+                )
+                if directory:
+                    dialog.destroy()
+                    self._index_directory(directory)
+
+            index_btn = ctk.CTkButton(
+                btn_frame,
+                text="📁 Index Documents",
+                command=index_docs,
+                width=200,
+                height=50,
+                font=self.typography_manager.get_font('body-large')
+            )
+            index_btn.pack(pady=10)
+
+            # Search Knowledge button
+            def search_rag():
+                dialog.destroy()
+                self._search_rag()
+
+            search_btn = ctk.CTkButton(
+                btn_frame,
+                text="🔍 Search Knowledge",
+                command=search_rag,
+                width=200,
+                height=50,
+                font=self.typography_manager.get_font('body-large')
+            )
+            search_btn.pack(pady=10)
+
+            # Clear All button (dangerous)
+            def clear_all():
+                if messagebox.askyesno(
+                    "Confirm Delete",
+                    "⚠️ This will delete ALL indexed documents!\nAre you sure?"
+                ):
+                    self.local_rag.delete_all()
+                    dialog.destroy()
+                    self._append_to_orch_response(
+                        "\n✅ All documents cleared from knowledge base.\n",
+                        "system"
+                    )
+
+            clear_btn = ctk.CTkButton(
+                btn_frame,
+                text="🗑️ Clear All Documents",
+                command=clear_all,
+                width=200,
+                height=50,
+                font=self.typography_manager.get_font('body-medium'),
+                fg_color="red",
+                hover_color="darkred"
+            )
+            clear_btn.pack(pady=10)
+
+            # Close button
+            close_btn = ctk.CTkButton(
+                btn_frame,
+                text="Close",
+                command=dialog.destroy,
+                width=200,
+                height=40,
+                font=self.typography_manager.get_font('body-medium')
+            )
+            close_btn.pack(pady=10)
+
+        except Exception as e:
+            self.logger.error(f"Failed to open RAG manager: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error opening RAG manager: {str(e)}\n",
+                "system"
+            )
+
+    def _index_directory(self, directory: str):
+        """Index all documents in a directory"""
+        try:
+            self._append_to_orch_response(
+                f"\n🧠 Local RAG - Indexing Directory\n"
+                f"{'='*60}\n\n",
+                "system"
+            )
+
+            # Progress callback
+            def progress_update(message: str):
+                self._append_to_orch_response(f"{message}\n", "system")
+                self.update_idletasks()
+
+            # Index in background thread
+            import threading
+
+            def run_indexing():
+                try:
+                    stats = self.local_rag.index_directory(
+                        directory=directory,
+                        recursive=True,
+                        progress_callback=progress_update
+                    )
+
+                    # Display results
+                    result_msg = (
+                        f"\n{'='*60}\n"
+                        f"✅ Indexing Complete!\n\n"
+                        f"Total Files: {stats['total_files']}\n"
+                        f"Indexed: {stats['indexed_files']}\n"
+                        f"Skipped: {stats['skipped_files']}\n"
+                        f"Total Chunks: {stats['total_chunks']}\n"
+                        f"{'='*60}\n\n"
+                    )
+                    self.after(0, lambda: self._append_to_orch_response(result_msg, "system"))
+
+                except Exception as e:
+                    error_msg = f"❌ Indexing failed: {str(e)}\n"
+                    self.after(0, lambda: self._append_to_orch_response(error_msg, "error"))
+                    self.logger.error(f"Indexing error: {e}", exc_info=True)
+
+            thread = threading.Thread(target=run_indexing, daemon=True)
+            thread.start()
+
+            self.logger.info(f"Indexing started for: {directory}")
+
+        except Exception as e:
+            self.logger.error(f"Failed to start indexing: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error starting indexing: {str(e)}\n",
+                "system"
+            )
+
+    def _search_rag(self):
+        """Search the local knowledge base"""
+        try:
+            # Get search query from input or prompt
+            query = self.orch_input.get("1.0", "end-1c").strip()
+
+            if not query:
+                # Prompt for query
+                import tkinter.simpledialog as simpledialog
+                query = simpledialog.askstring(
+                    "Search Knowledge Base",
+                    "Enter your search query:",
+                    parent=self
+                )
+
+            if not query:
+                return
+
+            # Clear input
+            self.orch_input.delete("1.0", "end")
+
+            # Show user's query
+            self._append_to_orch_response(f"\nYou: {query}\n\n", "user")
+
+            # Search
+            self._append_to_orch_response("🔍 Searching knowledge base...\n", "system")
+
+            # Run search in background
+            import threading
+
+            def run_search():
+                try:
+                    result = self.local_rag.search(query=query, top_k=5)
+
+                    # Display results
+                    self.after(0, lambda: self._display_rag_result(result))
+
+                except Exception as e:
+                    error_msg = f"❌ Search failed: {str(e)}\n"
+                    self.after(0, lambda: self._append_to_orch_response(error_msg, "error"))
+                    self.logger.error(f"RAG search error: {e}", exc_info=True)
+
+            thread = threading.Thread(target=run_search, daemon=True)
+            thread.start()
+
+            self.logger.info(f"RAG search started: {query}")
+
+        except Exception as e:
+            self.logger.error(f"Failed to search RAG: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error searching: {str(e)}\n",
+                "system"
+            )
+
+    def _display_rag_result(self, result):
+        """Display RAG search result"""
+        from pathlib import Path
+
+        try:
+            # Show header
+            self._append_to_orch_response(
+                f"\n{'='*60}\n"
+                f"🧠 LOCAL RAG SEARCH RESULTS\n"
+                f"{'='*60}\n\n",
+                "system"
+            )
+
+            # Show search stats
+            self._append_to_orch_response(
+                f"Query: {result.query}\n"
+                f"Results Found: {result.total_results}\n"
+                f"Search Time: {result.search_time:.3f}s\n\n",
+                "system"
+            )
+
+            # Show results
+            if result.total_results > 0:
+                self._append_to_orch_response("📚 Relevant Information:\n\n", "system")
+
+                for i, source in enumerate(result.sources, 1):
+                    file_name = Path(source.source_file).name
+                    relevance_pct = source.relevance_score * 100
+
+                    self._append_to_orch_response(
+                        f"**Source {i}: {file_name}** (Relevance: {relevance_pct:.0f}%)\n",
+                        "system"
+                    )
+                    self._append_to_orch_response(
+                        f"{source.content[:300]}...\n\n",
+                        "assistant"
+                    )
+
+                # Optionally enhance with AI
+                self._append_to_orch_response(
+                    "💡 Tip: Use AI Assistant to ask questions about these results!\n\n",
+                    "system"
+                )
+
+            else:
+                self._append_to_orch_response(
+                    "No relevant documents found in your knowledge base.\n"
+                    "Try indexing documents first using '🧠 Local RAG' button.\n\n",
+                    "system"
+                )
+
+            self._append_to_orch_response(f"{'='*60}\n\n", "system")
+
+            self.logger.info("RAG result displayed successfully")
+
+        except Exception as e:
+            self.logger.error(f"Failed to display RAG result: {e}", exc_info=True)
+            self._append_to_orch_response(
+                f"\n❌ Error displaying result: {str(e)}\n",
+                "system"
+            )
+
     def on_closing(self):
         """Handle window closing"""
         self.logger.info("Application closing initiated")
@@ -6579,6 +8576,15 @@ class WisperFlowApp(ctk.CTk, TkinterDnD.DnDWrapper):
         # Cleanup quick insert
         if hasattr(self, 'quick_insert_manager'):
             self.quick_insert_manager.cleanup()
+
+        # Cleanup Jarvis components
+        if hasattr(self, 'context_engine') and self.context_engine is not None:
+            self.context_engine.stop_monitoring()
+            self.logger.info("Context monitoring stopped")
+
+        if hasattr(self, 'mongo_memory') and self.mongo_memory is not None:
+            self.mongo_memory.close()
+            self.logger.info("MongoDB connection closed")
 
         # Shutdown logging
         self.logging_manager.shutdown()

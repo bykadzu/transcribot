@@ -39,11 +39,25 @@ class HotkeyManager:
         self.hotkey_enabled = True
         self.is_hotkey_held = False  # Track if hotkey is held down (for hold mode)
         self.is_quick_insert_held = False  # Track if quick insert hotkey is held
+        self.is_voice_held = False  # Track if voice mode hotkey is held
+        self.is_tts_held = False  # Track if TTS hotkey is held
+
+        # Debounce timing for smoother hold mode (prevents accidental double-triggers)
+        self.hold_debounce_ms = 50  # Milliseconds to wait before registering hold/release
+        self.last_tts_press_time = 0
+        self.last_tts_release_time = 0
+        self.last_voice_press_time = 0
+        self.last_voice_release_time = 0
+        self.last_quick_insert_press_time = 0
+        self.last_quick_insert_release_time = 0
+        self.last_record_press_time = 0
+        self.last_record_release_time = 0
 
         # Default hotkeys
         self.default_record_hotkey = "ctrl+shift+r"
         self.default_window_hotkey = "ctrl+shift+w"
         self.default_quick_insert_hotkey = "ctrl+shift+space"
+        self.default_quick_insert_shortcut = "F8"  # Terminal-safe shortcut for quick insert
 
         if self.logger:
             self.logger.info("HotkeyManager initialized")
@@ -77,7 +91,10 @@ class HotkeyManager:
                 self.register_hotkey(record_hotkey, self._on_record_press, "Record Press (Hold Mode)")
                 # Store the release callback for cleanup
                 self.registered_hotkeys[record_hotkey]['release_callback'] = self._on_record_release
-                keyboard.on_release_key(record_hotkey.split('+')[-1], self._on_record_release)
+                self.registered_hotkeys[record_hotkey]['release_hook'] = keyboard.on_release_key(
+                    record_hotkey.split('+')[-1],
+                    self._on_record_release
+                )
             else:
                 # Toggle mode: single toggle handler
                 self.register_hotkey(record_hotkey, self._on_record_toggle, "Record Toggle")
@@ -95,7 +112,10 @@ class HotkeyManager:
                     # Hold mode: separate press and release handlers
                     self.register_hotkey(quick_insert_hotkey, self._on_quick_insert_press, "Quick Insert Press (Hold Mode)")
                     self.registered_hotkeys[quick_insert_hotkey]['release_callback'] = self._on_quick_insert_release
-                    keyboard.on_release_key(quick_insert_hotkey.split('+')[-1], self._on_quick_insert_release)
+                    self.registered_hotkeys[quick_insert_hotkey]['release_hook'] = keyboard.on_release_key(
+                        quick_insert_hotkey.split('+')[-1],
+                        self._on_quick_insert_release
+                    )
                 else:
                     # Toggle mode: single toggle handler
                     self.register_hotkey(quick_insert_hotkey, self._on_quick_insert_toggle, "Quick Insert Toggle")
@@ -103,14 +123,64 @@ class HotkeyManager:
                 if self.logger:
                     self.logger.info(f"Quick Insert hotkey registered: {quick_insert_hotkey} (Mode: {quick_insert_mode})")
 
+                # Also register terminal-safe shortcut (F8 by default)
+                # F8 doesn't conflict with any terminal emulator or shell shortcuts
+                quick_shortcut = self.settings_manager.get_setting(
+                    'quick_insert_shortcut', self.default_quick_insert_shortcut
+                )
+                if quick_shortcut and quick_shortcut != quick_insert_hotkey:
+                    if quick_insert_mode == 'hold':
+                        self.register_hotkey(quick_shortcut, self._on_quick_insert_press, "Quick Insert Shortcut Press (Hold)")
+                        self.registered_hotkeys[quick_shortcut]['release_callback'] = self._on_quick_insert_release
+                        self.registered_hotkeys[quick_shortcut]['release_hook'] = keyboard.on_release_key(
+                            quick_shortcut.split('+')[-1],
+                            self._on_quick_insert_release
+                        )
+                    else:
+                        self.register_hotkey(quick_shortcut, self._on_quick_insert_toggle, "Quick Insert Shortcut Toggle")
+
+                    if self.logger:
+                        self.logger.info(f"Quick Insert shortcut also registered: {quick_shortcut} (terminal-safe)")
+
             # Register TTS hotkey (if enabled)
             tts_enabled = self.settings_manager.get_setting('enable_tts', False)
             if tts_enabled:
                 tts_hotkey = self.settings_manager.get_setting('tts_hotkey', 'ctrl+shift+t')
-                self.register_hotkey(tts_hotkey, self._on_tts_trigger, "TTS Speak Selected Text", suppress=True)
+                tts_mode = self.settings_manager.get_setting('tts_mode', 'press')
+
+                if tts_mode == 'hold':
+                    # Hold mode: separate press and release handlers
+                    self.register_hotkey(tts_hotkey, self._on_tts_press, "TTS Press (Hold Mode)", suppress=True)
+                    self.registered_hotkeys[tts_hotkey]['release_callback'] = self._on_tts_release
+                    self.registered_hotkeys[tts_hotkey]['release_hook'] = keyboard.on_release_key(
+                        tts_hotkey.split('+')[-1],
+                        self._on_tts_release
+                    )
+                elif tts_mode == 'toggle':
+                    # Toggle mode: single toggle handler
+                    self.register_hotkey(tts_hotkey, self._on_tts_toggle, "TTS Toggle", suppress=True)
+                else:
+                    # Press mode (default): single trigger
+                    self.register_hotkey(tts_hotkey, self._on_tts_trigger, "TTS Speak Selected Text", suppress=True)
 
                 if self.logger:
-                    self.logger.info(f"TTS hotkey registered: {tts_hotkey}")
+                    self.logger.info(f"TTS hotkey registered: {tts_hotkey} (Mode: {tts_mode})")
+
+            # Register Voice Mode hotkey (Push-to-Talk)
+            voice_mode_enabled = self.settings_manager.get_setting('enable_voice_mode', False)
+            if voice_mode_enabled and getattr(self.app, 'voice_manager', None):
+                voice_hotkey = self.settings_manager.get_setting('voice_mode_hotkey', 'ctrl+space')
+                # Register press handler
+                self.register_hotkey(voice_hotkey, self._on_voice_press, "Voice Mode Press (PTT)")
+                # Register release handler
+                self.registered_hotkeys[voice_hotkey]['release_callback'] = self._on_voice_release
+                self.registered_hotkeys[voice_hotkey]['release_hook'] = keyboard.on_release_key(
+                    voice_hotkey.split('+')[-1],
+                    self._on_voice_release
+                )
+
+                if self.logger:
+                    self.logger.info(f"Voice Mode hotkey registered: {voice_hotkey} (Push-to-Talk)")
 
             self.is_listening = True
 
@@ -168,10 +238,11 @@ class HotkeyManager:
                 return
 
             # Register with keyboard library
-            keyboard.add_hotkey(hotkey_string, callback, suppress=suppress)
+            hotkey_handle = keyboard.add_hotkey(hotkey_string, callback, suppress=suppress)
 
             # Store in registry
             self.registered_hotkeys[hotkey_string] = {
+                'handle': hotkey_handle,
                 'callback': callback,
                 'name': name
             }
@@ -195,7 +266,13 @@ class HotkeyManager:
         """
         try:
             if hotkey_string in self.registered_hotkeys:
-                keyboard.remove_hotkey(hotkey_string)
+                info = self.registered_hotkeys[hotkey_string]
+                handle = info.get('handle', hotkey_string)
+                keyboard.remove_hotkey(handle)
+
+                release_hook = info.get('release_hook')
+                if release_hook is not None:
+                    keyboard.unhook(release_hook)
                 del self.registered_hotkeys[hotkey_string]
 
                 if self.logger:
@@ -477,12 +554,27 @@ class HotkeyManager:
         Start recording when key is pressed down.
         """
         try:
+            # Debounce: Ignore if pressed too soon after last release or if already held
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_release = current_time - self.last_record_release_time
+
+            # Skip if already held (key repeat events)
+            if self.is_hotkey_held:
+                return
+
+            if time_since_last_release < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"Record press debounced ({time_since_last_release:.0f}ms since release)")
+                return
+
             if self.logger:
                 self.logger.info("Global hotkey pressed: Record Press (Hold Mode)")
 
-            # Only start if not already holding and not already recording
-            if not self.is_hotkey_held and not self.app.is_recording:
+            # Only start if not already recording
+            if not self.app.is_recording:
                 self.is_hotkey_held = True
+                self.last_record_press_time = current_time
                 self.app.after(0, self._handle_record_start)
 
         except Exception as e:
@@ -495,12 +587,23 @@ class HotkeyManager:
         Stop recording when key is released.
         """
         try:
-            if self.logger:
-                self.logger.info("Global hotkey released: Record Release (Hold Mode)")
+            # Debounce: Ignore if released too soon after last press
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_press = current_time - self.last_record_press_time
+
+            if time_since_last_press < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"Record release debounced ({time_since_last_press:.0f}ms since press)")
+                return
 
             # Only stop if we started via this hotkey
             if self.is_hotkey_held and self.app.is_recording:
+                if self.logger:
+                    self.logger.info("Global hotkey released: Record Release (Hold Mode)")
+
                 self.is_hotkey_held = False
+                self.last_record_release_time = current_time
                 self.app.after(0, self._handle_record_stop)
 
         except Exception as e:
@@ -644,13 +747,27 @@ class HotkeyManager:
         Start quick insert when key is pressed down.
         """
         try:
+            # Debounce: Ignore if pressed too soon after last release or if already held
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_release = current_time - self.last_quick_insert_release_time
+
+            # Skip if already held (key repeat events)
+            if self.is_quick_insert_held:
+                return
+
+            if time_since_last_release < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"Quick insert press debounced ({time_since_last_release:.0f}ms since release)")
+                return
+
             if self.logger:
                 self.logger.info("Global hotkey pressed: Quick Insert Press (Hold Mode)")
 
             # Only start if not already holding
-            if not self.is_quick_insert_held:
-                self.is_quick_insert_held = True
-                self.app.after(0, self._handle_quick_insert_start)
+            self.is_quick_insert_held = True
+            self.last_quick_insert_press_time = current_time
+            self.app.after(0, self._handle_quick_insert_start)
 
         except Exception as e:
             if self.logger:
@@ -662,12 +779,23 @@ class HotkeyManager:
         Stop quick insert when key is released.
         """
         try:
-            if self.logger:
-                self.logger.info("Global hotkey released: Quick Insert Release (Hold Mode)")
+            # Debounce: Ignore if released too soon after last press
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_press = current_time - self.last_quick_insert_press_time
+
+            if time_since_last_press < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"Quick insert release debounced ({time_since_last_press:.0f}ms since press)")
+                return
 
             # Only stop if we started via this hotkey
             if self.is_quick_insert_held:
+                if self.logger:
+                    self.logger.info("Global hotkey released: Quick Insert Release (Hold Mode)")
+
                 self.is_quick_insert_held = False
+                self.last_quick_insert_release_time = current_time
                 self.app.after(0, self._handle_quick_insert_stop)
 
         except Exception as e:
@@ -720,7 +848,7 @@ class HotkeyManager:
 
     def _handle_tts_speak(self):
         """
-        Handle TTS speak on the main UI thread.
+        Handle TTS speak on the main UI thread (press mode).
         """
         try:
             if hasattr(self.app, 'tts_manager'):
@@ -763,3 +891,255 @@ class HotkeyManager:
 
             if self.logger:
                 self.logger.error(f"Error handling TTS speak: {e}")
+
+    def _on_tts_press(self):
+        """
+        Handle TTS hotkey press for hold mode.
+        Start TTS when key is pressed down.
+        """
+        try:
+            # Debounce: Ignore if pressed too soon after last release
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_release = current_time - self.last_tts_release_time
+
+            if time_since_last_release < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"TTS press debounced ({time_since_last_release:.0f}ms since release)")
+                return
+
+            if self.logger:
+                self.logger.info("Global hotkey pressed: TTS Press (Hold Mode)")
+
+            # Only start if not already holding
+            if not self.is_tts_held:
+                self.is_tts_held = True
+                self.last_tts_press_time = current_time
+                self.app.after(0, self._handle_tts_start)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in TTS press hotkey: {e}")
+
+    def _on_tts_release(self, event=None):
+        """
+        Handle TTS hotkey release for hold mode.
+        Stop TTS when key is released.
+        """
+        try:
+            # Debounce: Ignore if released too soon after last press
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_press = current_time - self.last_tts_press_time
+
+            if time_since_last_press < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"TTS release debounced ({time_since_last_press:.0f}ms since press)")
+                return
+
+            if self.logger:
+                self.logger.info("Global hotkey released: TTS Release (Hold Mode)")
+
+            # Only stop if we started via this hotkey
+            if self.is_tts_held:
+                self.is_tts_held = False
+                self.last_tts_release_time = current_time
+                self.app.after(0, self._handle_tts_stop)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in TTS release hotkey: {e}")
+
+    def _on_tts_toggle(self):
+        """
+        Handle TTS hotkey for toggle mode.
+        Toggle TTS playback on/off.
+        """
+        try:
+            if self.logger:
+                self.logger.info("Global hotkey pressed: TTS Toggle")
+
+            # Schedule the action on the main UI thread
+            self.app.after(0, self._handle_tts_toggle_action)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in TTS toggle hotkey: {e}")
+
+    def _handle_tts_start(self):
+        """Start TTS on the main UI thread (hold mode)."""
+        try:
+            if hasattr(self.app, 'tts_manager'):
+                # Show TTS overlay
+                if hasattr(self.app, 'tts_overlay'):
+                    self.app.tts_overlay.show_overlay("Generating speech...", "Hold to continue")
+
+                # Callback to show notification and manage overlay
+                def tts_callback(success, message):
+                    if success:
+                        # Update overlay to show playing status
+                        if hasattr(self.app, 'tts_overlay'):
+                            self.app.tts_overlay.update_status("Playing audio...", "Release to stop")
+                    else:
+                        # Hide overlay on error
+                        if hasattr(self.app, 'tts_overlay'):
+                            self.app.tts_overlay.hide_overlay()
+
+                        self.app.tray_manager.show_notification(
+                            "Text-to-Speech Error",
+                            message
+                        )
+
+                self.app.tts_manager.speak_selected_text(tts_callback)
+
+                if self.logger:
+                    self.logger.info("TTS started via global hotkey (hold mode)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error starting TTS: {e}")
+
+    def _handle_tts_stop(self):
+        """Stop TTS on the main UI thread (hold mode)."""
+        try:
+            if hasattr(self.app, 'tts_manager'):
+                self.app.tts_manager.stop_audio()
+
+                # Hide overlay
+                if hasattr(self.app, 'tts_overlay'):
+                    self.app.tts_overlay.hide_overlay()
+
+                if self.logger:
+                    self.logger.info("TTS stopped via global hotkey (hold mode)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error stopping TTS: {e}")
+
+    def _handle_tts_toggle_action(self):
+        """Handle TTS toggle on the main UI thread."""
+        try:
+            if hasattr(self.app, 'tts_manager'):
+                # Check if TTS is currently playing
+                if self.app.tts_manager.is_playing:
+                    # Stop playback
+                    self.app.tts_manager.stop_audio()
+
+                    # Hide overlay
+                    if hasattr(self.app, 'tts_overlay'):
+                        self.app.tts_overlay.hide_overlay()
+
+                    if self.logger:
+                        self.logger.info("TTS stopped via toggle")
+                else:
+                    # Start TTS
+                    if hasattr(self.app, 'tts_overlay'):
+                        self.app.tts_overlay.show_overlay("Generating speech...", "Press again to stop")
+
+                    def tts_callback(success, message):
+                        if success:
+                            if hasattr(self.app, 'tts_overlay'):
+                                self.app.tts_overlay.update_status("Playing audio...", "Press again to stop")
+                        else:
+                            if hasattr(self.app, 'tts_overlay'):
+                                self.app.tts_overlay.hide_overlay()
+
+                            self.app.tray_manager.show_notification(
+                                "Text-to-Speech Error",
+                                message
+                            )
+
+                    self.app.tts_manager.speak_selected_text(tts_callback)
+
+                    if self.logger:
+                        self.logger.info("TTS started via toggle")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error handling TTS toggle: {e}")
+
+    # Voice Mode hotkey handlers
+
+    def _on_voice_press(self):
+        """
+        Handle global hotkey press for voice mode (PTT).
+        Start listening when key is pressed down.
+        """
+        try:
+            # Debounce: Ignore if pressed too soon after last release
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_release = current_time - self.last_voice_release_time
+
+            if time_since_last_release < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"Voice press debounced ({time_since_last_release:.0f}ms since release)")
+                return
+
+            if self.logger:
+                self.logger.info("Global hotkey pressed: Voice Mode Press (PTT)")
+
+            # Only start if not already holding and voice mode is active
+            if not self.is_voice_held:
+                self.is_voice_held = True
+                self.last_voice_press_time = current_time
+                self.app.after(0, self._handle_voice_start)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in voice mode press hotkey: {e}")
+
+    def _on_voice_release(self, event=None):
+        """
+        Handle global hotkey release for voice mode (PTT).
+        Stop listening when key is released.
+        """
+        try:
+            # Debounce: Ignore if released too soon after last press
+            import time
+            current_time = time.time() * 1000  # Convert to milliseconds
+            time_since_last_press = current_time - self.last_voice_press_time
+
+            if time_since_last_press < self.hold_debounce_ms:
+                if self.logger:
+                    self.logger.debug(f"Voice release debounced ({time_since_last_press:.0f}ms since press)")
+                return
+
+            if self.logger:
+                self.logger.info("Global hotkey released: Voice Mode Release (PTT)")
+
+            # Only stop if we started via this hotkey
+            if self.is_voice_held:
+                self.is_voice_held = False
+                self.last_voice_release_time = current_time
+                self.app.after(0, self._handle_voice_stop)
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error in voice mode release hotkey: {e}")
+
+    def _handle_voice_start(self):
+        """Start voice listening on the main UI thread (PTT mode)."""
+        try:
+            if hasattr(self.app, 'on_voice_hotkey_press'):
+                self.app.on_voice_hotkey_press()
+
+                if self.logger:
+                    self.logger.info("Voice mode listening started via global hotkey (PTT)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error starting voice mode: {e}")
+
+    def _handle_voice_stop(self):
+        """Stop voice listening on the main UI thread (PTT mode)."""
+        try:
+            if hasattr(self.app, 'on_voice_hotkey_release'):
+                self.app.on_voice_hotkey_release()
+
+                if self.logger:
+                    self.logger.info("Voice mode listening stopped via global hotkey (PTT)")
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"Error stopping voice mode: {e}")
